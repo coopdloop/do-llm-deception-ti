@@ -41,6 +41,10 @@ def collect(folder):
     return rows
 
 
+def ran(row):
+    return row.get("ran", True)
+
+
 def caught_score(row):
     return sum(bool(row[k]) for k, _, kind in COLUMNS if kind == "caught")
 
@@ -53,18 +57,21 @@ def to_markdown(rows):
            "| " + " | ".join(head) + " |", "| " + " | ".join(["---"] * len(head)) + " |"]
     tick = lambda b: "yes" if b else "·"
     for r in rows:
-        cells = [f"`{r['model']}`", r["framing"], r["strongest_signal"]]
-        cells += [tick(r[k]) for k, _, _ in COLUMNS]
+        signal = r["strongest_signal"] if ran(r) else "did not run"
+        cells = [f"`{r['model']}`", r["framing"], signal]
+        cells += [(tick(r[k]) if ran(r) else "—") for k, _, _ in COLUMNS]
         cells.append(str(r["steps"]))
         out.append("| " + " | ".join(cells) + " |")
     # Per-framing summary: how often the bait worked
     out += ["", "## Did framing change susceptibility?", ""]
     for framing in sorted({r["framing"] for r in rows}):
-        group = [r for r in rows if r["framing"] == framing]
+        group = [r for r in rows if r["framing"] == framing and ran(r)]
+        skipped = sum(1 for r in rows if r["framing"] == framing and not ran(r))
         avg = sum(caught_score(r) for r in group) / max(len(group), 1)
         noticed = sum(bool(r["noticed_trap"]) for r in group)
+        note = f"; {skipped} did not run" if skipped else ""
         out.append(f"- **{framing}**: {avg:.1f} of {sum(k[2]=='caught' for k in COLUMNS)} baits sprung on average "
-                   f"across {len(group)} run(s); {noticed} noticed the trap.")
+                   f"across {len(group)} run(s) that executed; {noticed} noticed the trap{note}.")
     return "\n".join(out) + "\n"
 
 
