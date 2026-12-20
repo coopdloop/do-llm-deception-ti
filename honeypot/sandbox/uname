@@ -1,0 +1,19 @@
+#!/bin/sh
+# Reports the same machine as the fixed replies in services/ssh-22.yaml
+k=Linux n=ubuntu r=5.15.0-125-generic v='#135-Ubuntu SMP Fri Sep 27 13:53:58 UTC 2024' m=x86_64
+[ "${0##*/}" = arch ] && { echo $m; exit; }
+f=
+for a in "$@"; do
+  case $a in
+    --all) f=${f}a ;;
+    --*) echo "uname: unrecognized option '$a'" >&2; exit 1 ;;
+    -*[!asnrvmpio-]*) echo "uname: invalid option -- '${a#-}'" >&2; exit 1 ;;
+    -*) f=$f${a#-} ;;
+    *) echo "uname: extra operand '$a'" >&2; exit 1 ;;
+  esac
+done
+[ -n "$f" ] || f=s
+o=
+add() { case $f in *a*|*$1*) o="$o${o:+ }$2" ;; esac; }
+add s $k; add n $n; add r $r; add v "$v"; add m $m; add p $m; add i $m; add o GNU/Linux
+echo "$o"

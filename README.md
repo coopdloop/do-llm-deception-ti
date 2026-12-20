@@ -27,6 +27,7 @@ Beelzebub (`/opt/honeypot`) and the dashboard (`/opt/monitoring`) are separate D
 | --- | --- |
 | `cloud-init.yaml` | Sets up the droplet and honeypot on first boot |
 | `honeypot/` | AI bait: fake MCP tools, and planted notes in the web and SSH decoys |
+| `honeypot/sandbox/` | Throwaway containers that run visitors' SSH commands; tested locally, not deployed |
 | `monitoring/` | Compose file and settings for Grafana, Loki and Alloy |
 | `monitoring/make-dashboard.py` | Generates the dashboard; edit this to change it |
 | `monitoring/sessions.py` | Groups commands into sessions and labels their pace |
@@ -84,7 +85,7 @@ The replay app at http://localhost:3001 shows what one visitor did from start to
 | Decoy | What the replay shows |
 | --- | --- |
 | SSH, Telnet | Logins, commands and replies, all from the log |
-| Web | Requests from the log. Replies are looked up from the decoy's current settings |
+| Web | Requests from the log. Replies are looked up from the decoy's current settings, with a small picture of each page |
 | MySQL | What the visitor sent. The greeting is looked up |
 | AI tools | Requests from the log. Replies to tool calls come from the log where possible; the tool list is looked up |
 
@@ -121,6 +122,21 @@ scripts/simulate-agent.py DROPLET_IP
 The SSH decoy has fixed replies for common commands, describing one Ubuntu server; no command is ever run. It cannot answer questions it has not seen, such as arithmetic with random numbers, so careful bots can still tell it is fake.
 
 The bait is in `honeypot/services`. The planted password appears in `mcp-8000.yaml`, `ssh-22.yaml`, `monitoring/config.alloy` and `scripts/simulate-agent.py`; if this repo is ever public, change it in all four.
+
+## Sandbox for SSH commands (not deployed yet)
+
+`honeypot/sandbox` lets the SSH decoy answer any command by really running it in a throwaway container. The deploy scripts do not install it.
+
+- Each visitor gets their own container: gVisor, no network, no shared folders, 128 MB of memory and 5 seconds per command. It is removed after two idle minutes.
+- At most four visitors have one at a time, plus one spare. If the sandbox fails, the decoy answers `command not found`.
+- `gateway.py` starts the containers, so it controls Docker on its server. It only passes visitors' text on as one argument to `docker exec`.
+- A visitor can still find signs of gVisor, for example in `/proc/version` when it is read as part of a longer command.
+
+To test it on your own computer, download a [gVisor release](https://github.com/google/gvisor/releases) for your processor and run:
+
+```bash
+honeypot/sandbox/test.sh BEELZEBUB_IMAGE BEELZEBUB_CONFIG_FOLDER GVISOR_FOLDER
+```
 
 ## Change the dashboard
 

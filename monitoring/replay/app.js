@@ -111,6 +111,18 @@ async function refresh() {
 let visit = null, now = 0, playing = false, timer = 0, typist = 0, speed = 1;
 
 const REPLY = { log: 'Server replied', settings: 'Server replied (looked up from the decoy’s current settings)' };
+// A small picture of the decoy's page. The frame may not run scripts, send forms or load anything.
+function preview(s) {
+  const cut = (s.reply || '').indexOf('\n\n');
+  if (s.type !== 'request' || cut < 0 || !/^content-type:\s*text\/html/im.test(s.reply.slice(0, cut))) return [];
+  const box = h('div', { class: 'page' }, h('iframe', { sandbox: '', srcdoc: s.reply.slice(cut + 2), loading: 'lazy', tabindex: -1, title: 'The page as a browser would show it' }));
+  const button = h('button', { type: 'button', class: 'link', 'aria-expanded': 'false', onclick: () => {
+    const big = box.classList.toggle('big');
+    button.textContent = big ? 'Make smaller' : 'Make larger'; button.setAttribute('aria-expanded', String(big));
+  } }, 'Make larger');
+  return [h('div', { class: 'label after' }, 'As a browser would show it', button), box];
+}
+
 function stepBody(s) {
   const note = text => h('div', { class: 'label after' }, text);
   const reply = (text, label) => [note(label), h('pre', { class: 'reply', tabindex: text.length > 900 ? 0 : null }, text)];
@@ -137,7 +149,7 @@ function stepBody(s) {
   } else {
     out.push(h('div', { class: 'label' }, s.type === 'tool' ? s.title : `Web request to port ${s.port}`));
     out.push(h('pre', { class: 'sent', tabindex: s.sent.length > 900 ? 0 : null }, s.sent));
-    if (s.reply) out.push(...reply(s.reply, REPLY[s.from]));
+    if (s.reply) out.push(...reply(s.reply, REPLY[s.from]), ...preview(s));
     else out.push(note(s.status ? `Server replied with status ${s.status}. The text was not logged.` : 'The reply was not logged.'));
   }
   if (s.tell) out.push(h('p', { class: 'tell after' }, 'Possible giveaway: ' + s.tell));
