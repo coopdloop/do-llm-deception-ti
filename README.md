@@ -118,6 +118,8 @@ To test the whole path against your own honeypot:
 scripts/simulate-agent.py DROPLET_IP
 ```
 
+The SSH decoy has fixed replies for common commands, describing one Ubuntu server; no command is ever run. It cannot answer questions it has not seen, such as arithmetic with random numbers, so careful bots can still tell it is fake.
+
 The bait is in `honeypot/services`. The planted password appears in `mcp-8000.yaml`, `ssh-22.yaml`, `monitoring/config.alloy` and `scripts/simulate-agent.py`; if this repo is ever public, change it in all four.
 
 ## Change the dashboard
