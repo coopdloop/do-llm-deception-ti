@@ -80,7 +80,7 @@ add("timeseries", "Events over time, by decoy type", 0, 4, 24, 8,
      "overrides": [override(n, color={"mode": "fixed", "fixedColor": c}) for n, c in COLORS.items()]},
     maxDataPoints=100)
 
-table("AI suspected", 0, 12, 11, ["ip", "country", "ai_signal"], " | ai_signal!=``", h=9)
+table("AI suspected", 0, 12, 11, ["ip", "ai_signal"], " | ai_signal!=``", h=9)
 add("logs", "What agents said they were doing", 11, 12, 13, 9,
     BASE + " | ai_signal=~`Strong.*` | json body=`event.Body` | line_format `{{.ip}}  "
            "{{if .body}}{{.body}}{{else if .command}}{{.command | replace \"|map[\" \": \"}}"
