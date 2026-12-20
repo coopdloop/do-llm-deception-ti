@@ -11,6 +11,10 @@
     <h1>Visit replay</h1>
     <span id="count" aria-live="polite"></span>
   </header>
+  <div id="lost" class="lost" role="alert" hidden>
+    <span><b>Connection lost.</b> Is the tunnel open? Trying again every 30 seconds.</span>
+    <button id="retry" type="button">Retry now</button>
+  </div>
   <div class="filters">
     <input id="search" type="search" placeholder="Search IP, country, network or goal" aria-label="Search visits">
     <div id="decoys" class="chips" role="group" aria-label="Decoys"></div>
