@@ -49,8 +49,8 @@ def override(name, **props):
             "properties": [{"id": k.replace("__", "."), "value": v} for k, v in props.items()]}
 
 
-def table(title, x, y, w, fields, keep="", h=8):
-    over = [override("Events", custom__width=150, min=0,
+def table(title, x, y, w, fields, keep="", h=8, count_width=150):
+    over = [override("Events", custom__width=count_width, min=0,
                      color={"mode": "fixed", "fixedColor": BLUE},
                      custom__cellOptions={"type": "gauge", "mode": "basic", "valueDisplayMode": "text"})]
     if "ip" in fields:
@@ -68,7 +68,9 @@ stat("Different source IPs", 4, f"count({count_by(['ip'])})")
 stat("Countries", 8, f"count({count_by(['country'], ' | country!=``')})")
 stat("AI suspected (IPs)", 12, f"count({count_by(['ip'], ' | ai_signal!=``')})")
 stat("Login attempts", 16, f"sum(count_over_time({BASE} | password!=`` [$__range]))")
-stat("Commands run", 20, f"sum(count_over_time({BASE} | command!=`` [$__range]))")
+# Shells only: the MySQL decoy logs raw bytes as "commands"
+TYPED = " | protocol=~`SSH|TELNET` | command!=``"
+stat("Commands run", 20, f"sum(count_over_time({BASE}{TYPED} [$__range]))")
 
 # Validated order: neighbours in the stack stay distinguishable
 COLORS = {"HTTP": BLUE, "MCP": "#e76624", "SSH": "#00a888", "TCP": "#d28e05", "TELNET": "#e24d8b"}
@@ -90,15 +92,17 @@ add("logs", "What agents said they were doing", 11, 12, 13, 9,
     description="Agents' own words. They can be false or made up.")
 
 NAMES["ai_client"] = "Client name"
-table("AI clients that connected", 0, 21, 7, ["ip", "ai_client"], " | ai_client!=``")
+table("AI clients that connected", 0, 21, 8, ["ip", "ai_client"], " | ai_client!=``", count_width=100)
 SESSIONS = "{job=`sessions`} | ip!=`$exclude` | ip=~`$only`"
-add("table", "Command sessions by pace", 7, 21, 7, 8,
+add("table", "Command sessions by pace", 8, 21, 8, 8,
     f"topk(10, sum by (pace,ip,kind) (count_over_time({SESSIONS} [$__range])))", {"showHeader": True},
-    field={"defaults": {}, "overrides": [override("Events", displayName="Sessions", custom__width=90)]},
+    field={"defaults": {}, "overrides": [
+        override("Events", displayName="Sessions", custom__width=90), override("Pace", custom__width=100),
+        override("Kind", custom__width=80)]},
     transformations=rows(["pace", "ip", "kind"]),
     description="Scripted: commands arrive as fast as the network allows. Adapting: varied commands with "
                 "uneven pauses, possibly an AI agent or a person. Unclear: too little to tell.")
-add("logs", "Latest command sessions", 14, 21, 10, 8,
+add("logs", "Latest command sessions", 16, 21, 8, 8,
     SESSIONS + " | json actions=`session.actions`,seconds=`session.seconds`,first=`session.first` | line_format "
                "`{{.pace}}  {{.kind}}  {{.ip}}  {{.actions}} commands in {{.seconds}}s, starting: {{.first}}`",
     {"showTime": True, "sortOrder": "Descending", "wrapLogMessage": True, "enableLogDetails": True}, "range")
@@ -124,7 +128,7 @@ table("Top countries", 14, 29, 10, ["country"], " | country!=``", h=11)
 table("Busiest source IPs", 0, 40, 14, ["ip", "country", "network"])
 table("Top networks", 14, 40, 10, ["network"], " | network!=``")
 table("Most-tried logins", 0, 48, 12, ["user", "password"], " | password!=``")
-table("Commands typed by visitors", 12, 48, 12, ["command"], " | command!=``")
+table("Commands typed by visitors", 12, 48, 12, ["command"], TYPED)
 table("Most-requested web pages", 0, 56, 12, ["method", "path"], " | path!=``")
 table("Client software", 12, 56, 12, ["software"],
       " | label_format software=`{{if .agent}}{{.agent}}{{else}}{{.ssh_client}}{{end}}` | software!=``")
