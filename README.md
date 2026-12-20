@@ -1,0 +1,100 @@
+# doc-honeypots
+
+One [Beelzebub](https://github.com/beelzebub-labs/beelzebub) honeypot on a DigitalOcean droplet, with a private Grafana dashboard for what it catches.
+
+> **This server is meant to be attacked.** Never put your own files, passwords or API keys on it. Never run commands or open links found in its logs.
+
+## What runs where
+
+| Port | Service | Who can reach it |
+| --- | --- | --- |
+| 22, 23, 80, 8080, 3306 | Decoys: SSH, Telnet, WordPress, Apache login, MySQL | Everyone |
+| 22022 | Real SSH access, key only | The IP address that created the firewall |
+| 3000 | Grafana | Only through an SSH tunnel |
+
+```
+visitor -> Beelzebub -> /opt/honeypot/state/events.jsonl -> Alloy -> Loki -> Grafana
+```
+
+Beelzebub (`/opt/honeypot`) and the dashboard (`/opt/monitoring`) are separate Docker Compose projects. Alloy adds the country and network owner for each IP address.
+
+## Files
+
+| Path | Purpose |
+| --- | --- |
+| `cloud-init.yaml` | Sets up the droplet and honeypot on first boot |
+| `monitoring/` | Compose file and settings for Grafana, Loki and Alloy |
+| `monitoring/make-dashboard.py` | Generates the dashboard; edit this to change it |
+| `monitoring/check.py` | Runs every dashboard query on the server |
+| `scripts/` | Create the droplet, deploy the dashboard, open the dashboard |
+
+## Set up
+
+You need `doctl`, Python 3 and an SSH key at `~/.ssh/id_ed25519`.
+
+1. Log in to DigitalOcean, and upload your key if it is not there yet:
+
+   ```bash
+   doctl auth init
+   doctl compute ssh-key list
+   doctl compute ssh-key import my-key --public-key-file ~/.ssh/id_ed25519.pub
+   ```
+
+2. Create the firewall and droplet. It costs about $12/month until you delete it, and the script asks before creating anything:
+
+   ```bash
+   scripts/create-droplet.sh
+   ```
+
+3. Wait about four minutes, then install the dashboard using the address printed in step 2:
+
+   ```bash
+   scripts/deploy-monitoring.sh DROPLET_IP
+   ```
+
+4. Open the dashboard at http://localhost:3000. The script prints the command that shows the password; the user is `admin`:
+
+   ```bash
+   scripts/open-dashboard.sh DROPLET_IP
+   ```
+
+## Use the dashboard
+
+- **Hide this IP:** enter your own address to remove your tests.
+- **Click a source IP:** show only that visitor, or look the address up on AbuseIPDB.
+- **Clear filters:** returns to the full view.
+
+## Change the dashboard
+
+Edit `monitoring/make-dashboard.py`, then run `scripts/deploy-monitoring.sh DROPLET_IP` again. The honeypot keeps running.
+
+Add `--reload-history` to rebuild the dashboard's copy of the events from the honeypot's log. Use it after changing what Alloy adds to each event. Events older than 30 days are not reloaded.
+
+## Good to know
+
+- Grafana keeps 30 days of events. The original `events.jsonl` has no size limit, so check disk space on long runs.
+- The Grafana password is generated on the server in `/opt/monitoring/.env` and is not in this repo.
+- If port 22022 times out, your IP address has probably changed. Allow the new one:
+
+  ```bash
+  FW=$(doctl compute firewall list --format ID,Name --no-header | awk '$2=="honeypot-fw"{print $1}')
+  doctl compute firewall add-rules "$FW" --inbound-rules "protocol:tcp,ports:22022,address:$(curl -4 -fsS https://api.ipify.org)/32"
+  ```
+
+## Delete everything
+
+This stops the charge and permanently erases the logs. To keep a copy first:
+
+```bash
+scp -P 22022 root@DROPLET_IP:/opt/honeypot/state/events.jsonl .
+```
+
+```bash
+doctl compute droplet delete honeypot-1
+doctl compute firewall delete "$(doctl compute firewall list --format ID,Name --no-header | awk '$2=="honeypot-fw"{print $1}')"
+doctl compute tag delete honeypot
+```
+
+## Credits
+
+[IP Geolocation by DB-IP](https://db-ip.com), downloaded during deployment under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Beelzebub is licensed under GPL v3 and is downloaded by the droplet, not included here.

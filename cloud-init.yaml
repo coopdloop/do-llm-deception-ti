@@ -1,0 +1,54 @@
+#cloud-config
+# One Beelzebub honeypot. Real admin SSH moves to 22022; decoys take 22/23/80/8080/3306.
+package_update: true
+packages: [docker.io, docker-compose-v2, docker-buildx, git, jq]
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/10-admin.conf
+    content: |
+      Port 22022
+      PasswordAuthentication no
+  - path: /opt/honeypot/compose.yml
+    content: |
+      services:
+        beelzebub:
+          build: ./src
+          container_name: beelzebub
+          restart: always
+          read_only: true
+          security_opt: ["no-new-privileges:true"]
+          mem_limit: 512m
+          pids_limit: 256
+          ports: ["22:22", "23:23", "80:80", "8080:8080", "3306:3306"]
+          volumes:
+            - ./src/configurations:/configurations:ro
+            - ./state:/state
+          logging:
+            driver: json-file
+            options: {max-size: "20m", max-file: "5"}
+  - path: /opt/honeypot/setup.sh
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      set -euxo pipefail
+      # Free port 22 first (Ubuntu 24.04 socket-activates sshd)
+      systemctl daemon-reload
+      systemctl restart ssh.socket
+      systemctl restart ssh.service
+      # Swap so the Go build fits in memory
+      fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+      systemctl enable --now docker
+      cd /opt/honeypot
+      mkdir -p state
+      git clone --depth 1 --branch v3.10.2 https://github.com/beelzebub-labs/beelzebub.git src
+      # Keep only the static decoys (no LLM key needed)
+      cd src/configurations/services
+      find . -type f ! -name ssh-22.yaml ! -name telnet-23.yaml ! -name http-80.yaml \
+        ! -name http-8080.yaml ! -name tcp-3306.yaml -delete
+      sed -i 's#logsPath: ./logs#logsPath: /state/events.jsonl#; s#logDisableTimestamp: true#logDisableTimestamp: false#' ../beelzebub.yaml
+      cd /opt/honeypot
+      docker compose up -d --build
+      touch /opt/honeypot/READY
+
+runcmd:
+  - [bash, -c, "/opt/honeypot/setup.sh > /var/log/honeypot-setup.log 2>&1"]

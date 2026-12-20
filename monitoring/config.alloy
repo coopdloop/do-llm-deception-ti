@@ -1,0 +1,40 @@
+loki.source.file "honeypot" {
+  targets    = [{__path__ = "/honeypot/events.jsonl", job = "beelzebub"}]
+  forward_to = [loki.process.honeypot.receiver]
+}
+loki.process "honeypot" {
+  stage.json {
+    expressions = {protocol = "event.Protocol", ip = "event.SourceIp", ts = "time"}
+  }
+  stage.labels {
+    values = {protocol = ""}
+  }
+  stage.timestamp {
+    source = "ts"
+    format = "RFC3339"
+  }
+  // Country and network owner for each source IP (DB-IP Lite)
+  stage.geoip {
+    source  = "ip"
+    db      = "/geoip/country.mmdb"
+    db_type = "country"
+  }
+  stage.geoip {
+    source  = "ip"
+    db      = "/geoip/asn.mmdb"
+    db_type = "asn"
+  }
+  stage.structured_metadata {
+    values = {
+      country      = "geoip_country_name",
+      country_code = "geoip_country_code",
+      network      = "geoip_autonomous_system_organization",
+    }
+  }
+  forward_to = [loki.write.local.receiver]
+}
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

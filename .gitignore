@@ -1,0 +1,6 @@
+.env
+*.mmdb
+*.mmdb.gz
+events*.jsonl
+monitoring/dashboards/honeypot.json
+.DS_Store

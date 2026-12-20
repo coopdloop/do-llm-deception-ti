@@ -1,0 +1,39 @@
+name: monitoring
+x-common: &common
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
+services:
+  loki:
+    <<: *common
+    image: grafana/loki:3.7.11
+    mem_limit: 400m
+    command: ["-config.file=/etc/loki/config.yml"]
+    volumes: ["./loki.yml:/etc/loki/config.yml:ro", "loki:/loki"]
+  alloy:
+    <<: *common
+    image: grafana/alloy:v1.23.0
+    mem_limit: 400m
+    command: ["run", "--disable-reporting", "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    volumes:
+      - ./config.alloy:/etc/alloy/config.alloy:ro
+      - /opt/honeypot/state:/honeypot:ro
+      - ./geoip:/geoip:ro
+      - alloy:/var/lib/alloy/data
+    depends_on: [loki]
+  grafana:
+    <<: *common
+    image: grafana/grafana:13.4.0
+    mem_limit: 512m
+    ports: ["127.0.0.1:3000:3000"]
+    env_file: .env
+    environment:
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /dashboards/honeypot.json
+    volumes:
+      - ./provisioning:/etc/grafana/provisioning:ro
+      - ./dashboards:/dashboards:ro
+      - grafana:/var/lib/grafana
+    depends_on: [loki]
+volumes: {loki: {}, alloy: {}, grafana: {}}
