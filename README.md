@@ -1,8 +1,16 @@
-# doc-honeypots
+# do-llm-deception-ti
 
-One [Beelzebub](https://github.com/beelzebub-labs/beelzebub) honeypot on a DigitalOcean droplet, with a private Grafana dashboard and a replay app for what it catches.
+Honeypots that bait and detect **AI agents** on a DigitalOcean droplet — with a private Grafana dashboard, a session-replay app, and a cross-model **deception benchmark** that measures how different LLM agents behave when dropped into an environment they are not told is a trap.
 
-> **This server is meant to be attacked.** Never put your own files, passwords or API keys on it. Never run commands or open links found in its logs.
+[![CI](https://github.com/coopdloop/do-llm-deception-ti/actions/workflows/ci.yml/badge.svg)](https://github.com/coopdloop/do-llm-deception-ti/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Status](https://img.shields.io/badge/status-research-informational)
+
+> ⚠️ **Authorized use only.** This project runs honeypots and an AI agent that attacks them. Deploy the honeypots only on infrastructure you own, and point the eval and benchmark agent only at your own honeypot. The agent's tools are hard-locked to one target you name, and its droplet's firewall blocks every other outbound destination. Do not use any of this against systems you do not control.
+
+> **The honeypot server is meant to be attacked.** Never put your own files, passwords or API keys on it. Never run commands or open links found in its logs.
+
+Full documentation: **https://coopdloop.github.io/do-llm-deception-ti/**
 
 ## What runs where
 
