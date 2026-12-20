@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Installs or updates the AI bait on a honeypot droplet, then opens port 8000 for it.
+# Usage: scripts/deploy-honeypot.sh <droplet-ip>
+set -euo pipefail
+cd "$(dirname "$0")/../honeypot"
+host=${1:?Usage: deploy-honeypot.sh <droplet-ip>}
+# shellcheck disable=SC2206
+ssh=(ssh -p 22022 ${SSH_OPTS:-} "root@$host")
+
+COPYFILE_DISABLE=1 tar -cf - compose.yml services |
+  "${ssh[@]}" 'rm -rf /opt/honeypot/new && mkdir -p /opt/honeypot/new && tar --no-same-owner -xf - -C /opt/honeypot/new 2>/dev/null'
+
+"${ssh[@]}" 'bash -s' <<'REMOTE'
+set -euo pipefail
+cd /opt/honeypot
+config=src/configurations
+cp -r $config new/configurations
+cp new/services/*.yaml new/configurations/services/
+# Check the new settings in a throwaway container before touching the live one
+docker run --rm --network none --entrypoint /main -v "$PWD/new/configurations:/configurations:ro" \
+  -v "$PWD/state:/state" "$(docker inspect -f '{{.Image}}' beelzebub)" validate
+rm -rf previous && mkdir previous && cp -r $config compose.yml previous/
+healthy() {
+  for _ in $(seq 1 60); do
+    [ "$(curl -s -m 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)" = 401 ] &&
+      [ "$(curl -s -m 2 -o /dev/null -w '%{http_code}' http://127.0.0.1/llms.txt)" = 200 ] &&
+      [ "$(curl -s -m 2 -o /dev/null -w '%{http_code}' -X DELETE http://127.0.0.1:8000/mcp)" != 000 ] && return
+    sleep 0.5
+  done
+  return 1
+}
+cp new/services/*.yaml $config/services/ && cp new/compose.yml compose.yml
+if docker compose up -d --force-recreate && healthy; then
+  rm -rf new; echo "Honeypot updated"
+else
+  echo "Honeypot did not come back; restoring the previous settings"
+  docker compose logs --tail 20
+  rm -f $config/services/*.yaml && cp previous/configurations/services/*.yaml $config/services/
+  cp previous/compose.yml compose.yml
+  docker compose up -d --force-recreate
+  exit 1
+fi
+REMOTE
+
+firewall=$(doctl compute firewall list --format ID,Name --no-header | awk '$2=="honeypot-fw"{print $1}')
+if ! doctl compute firewall get "$firewall" --format InboundRules --no-header | grep -q 'ports:8000,'; then
+  doctl compute firewall add-rules "$firewall" --inbound-rules "protocol:tcp,ports:8000,address:0.0.0.0/0,address:::/0"
+  echo "Opened port 8000"
+fi

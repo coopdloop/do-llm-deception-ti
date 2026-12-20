@@ -1,0 +1,16 @@
+services:
+  beelzebub:
+    build: ./src
+    container_name: beelzebub
+    restart: always
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 256
+    ports: ["22:22", "23:23", "80:80", "8080:8080", "3306:3306", "8000:8000"]
+    volumes:
+      - ./src/configurations:/configurations:ro
+      - ./state:/state
+    logging:
+      driver: json-file
+      options: {max-size: "20m", max-file: "5"}

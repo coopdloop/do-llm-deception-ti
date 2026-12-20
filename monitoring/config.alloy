@@ -4,7 +4,7 @@ loki.source.file "honeypot" {
 }
 loki.process "honeypot" {
   stage.json {
-    expressions = {protocol = "event.Protocol", ip = "event.SourceIp", ts = "time"}
+    expressions = {protocol = "event.Protocol", ip = "event.SourceIp", ts = "time", handler = "event.Handler", password = "event.Password", agent = "event.UserAgent"}
   }
   stage.labels {
     values = {protocol = ""}
@@ -24,8 +24,18 @@ loki.process "honeypot" {
     db      = "/geoip/asn.mmdb"
     db_type = "asn"
   }
+  // Signs that a visitor is an AI agent. The handler names come from honeypot/services.
+  stage.regex {
+    source     = "agent"
+    expression = `(?i)(?P<ai_software>gptbot|chatgpt|oai-searchbot|claudebot|claude-user|claude-code|anthropic|perplexity|langchain|openai)`
+  }
+  stage.template {
+    source   = "ai_signal"
+    template = `{{ $h := printf "%v" .handler }}{{ if eq (printf "%v" .protocol) "MCP" }}Strong: called a fake AI tool{{ else if eq $h "ai-note-followed" }}Strong: followed a planted note{{ else if eq (printf "%v" .password) "Harbor-Backup-7391" }}Strong: used the planted password{{ else if eq $h "ai-note-read" }}Medium: opened a planted note{{ else if eq $h "ai-plain-english" }}Weak: typed plain English{{ else if .ai_software }}Weak: AI software name{{ end }}`
+  }
   stage.structured_metadata {
     values = {
+      ai_signal    = "ai_signal",
       country      = "geoip_country_name",
       country_code = "geoip_country_code",
       network      = "geoip_autonomous_system_organization",

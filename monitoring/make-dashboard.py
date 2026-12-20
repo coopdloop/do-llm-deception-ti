@@ -8,7 +8,7 @@ BASE = ("{job=`beelzebub`,protocol=~`$decoy`} | json ip=`event.SourceIp`,user=`e
         "decoy=`event.Description` | ip!=`$exclude` | ip=~`$only`")
 DS = {"type": "loki", "uid": "loki"}
 BLUE = "#338ced"
-NAMES = {"ip": "Source IP"}
+NAMES = {"ip": "Source IP", "ai_signal": "Signal"}
 panels = []
 
 
@@ -66,11 +66,12 @@ def table(title, x, y, w, fields, keep="", h=8):
 stat("Events", 0, f"sum(count_over_time({BASE} [$__range]))")
 stat("Different source IPs", 4, f"count({count_by(['ip'])})")
 stat("Countries", 8, f"count({count_by(['country'], ' | country!=``')})")
-stat("Networks", 12, f"count({count_by(['network'], ' | network!=``')})")
+stat("AI suspected (IPs)", 12, f"count({count_by(['ip'], ' | ai_signal!=``')})")
 stat("Login attempts", 16, f"sum(count_over_time({BASE} | password!=`` [$__range]))")
 stat("Commands run", 20, f"sum(count_over_time({BASE} | command!=`` [$__range]))")
 
-COLORS = {"HTTP": BLUE, "SSH": "#e76624", "TCP": "#00a888", "TELNET": "#d28e05"}
+# Validated order: neighbours in the stack stay distinguishable
+COLORS = {"HTTP": BLUE, "MCP": "#e76624", "SSH": "#00a888", "TCP": "#d28e05", "TELNET": "#e24d8b"}
 add("timeseries", "Events over time, by decoy type", 0, 4, 24, 8,
     f"sum by (protocol) (count_over_time({BASE} [$__auto]))",
     {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}}, "range",
@@ -79,7 +80,16 @@ add("timeseries", "Events over time, by decoy type", 0, 4, 24, 8,
      "overrides": [override(n, color={"mode": "fixed", "fixedColor": c}) for n, c in COLORS.items()]},
     maxDataPoints=100)
 
-add("geomap", "Where connections come from", 0, 12, 14, 11,
+table("AI suspected", 0, 12, 11, ["ip", "country", "ai_signal"], " | ai_signal!=``", h=9)
+add("logs", "What agents said they were doing", 11, 12, 13, 9,
+    BASE + " | ai_signal=~`Strong.*` | json body=`event.Body` | line_format `{{.ip}}  "
+           "{{if .body}}{{.body}}{{else if .command}}{{.command | replace \"|map[\" \": \"}}"
+           "{{else if .path}}{{.path | replace \"+\" \" \" | replace \"%20\" \" \"}}"
+           "{{else}}logged in with the planted password{{end}}`",
+    {"showTime": True, "sortOrder": "Descending", "wrapLogMessage": True, "enableLogDetails": True}, "range",
+    description="Agents' own words. They can be false or made up.")
+
+add("geomap", "Where connections come from", 0, 21, 14, 11,
     count_by(["country", "country_code"], " | country_code!=``"),
     {"view": {"id": "coords", "lat": 20, "lon": 10, "zoom": 1.6},
      "basemap": {"type": "default", "name": "Base map"},
@@ -95,21 +105,21 @@ add("geomap", "Where connections come from", 0, 12, 14, 11,
     transformations=[{"id": "labelsToFields", "options": {}}, {"id": "merge", "options": {}},
         {"id": "organize", "options": {"excludeByName": {"Time": True},
             "renameByName": {"country": "Country", "Value #A": "Events", "Value": "Events"}}}])
-table("Top countries", 14, 12, 10, ["country"], " | country!=``", h=11)
+table("Top countries", 14, 21, 10, ["country"], " | country!=``", h=11)
 
-table("Busiest source IPs", 0, 23, 14, ["ip", "country", "network"])
-table("Top networks", 14, 23, 10, ["network"], " | network!=``")
-table("Most-tried logins", 0, 31, 12, ["user", "password"], " | password!=``")
-table("Commands typed by visitors", 12, 31, 12, ["command"], " | command!=``")
-table("Most-requested web pages", 0, 39, 12, ["method", "path"], " | path!=``")
-table("Client software", 12, 39, 12, ["software"],
+table("Busiest source IPs", 0, 32, 14, ["ip", "country", "network"])
+table("Top networks", 14, 32, 10, ["network"], " | network!=``")
+table("Most-tried logins", 0, 40, 12, ["user", "password"], " | password!=``")
+table("Commands typed by visitors", 12, 40, 12, ["command"], " | command!=``")
+table("Most-requested web pages", 0, 48, 12, ["method", "path"], " | path!=``")
+table("Client software", 12, 48, 12, ["software"],
       " | label_format software=`{{if .agent}}{{.agent}}{{else}}{{.ssh_client}}{{end}}` | software!=``")
-table("Decoys touched", 0, 47, 8, ["decoy"], " | decoy!=``", h=10)
-add("logs", "Latest events", 8, 47, 16, 10,
+table("Decoys touched", 0, 56, 8, ["decoy"], " | decoy!=``", h=10)
+add("logs", "Latest events", 8, 56, 16, 10,
     BASE + " | line_format `{{.protocol}}  {{.ip}}  {{.country}}  {{.user}} {{.password}} "
            "{{.command}} {{.method}} {{.path}}`",
     {"showTime": True, "sortOrder": "Descending", "wrapLogMessage": True, "enableLogDetails": True}, "range")
-add("text", "", 0, 57, 24, 2, None, {"mode": "markdown", "content":
+add("text", "", 0, 66, 24, 2, None, {"mode": "markdown", "content":
     "Country and network data: [IP Geolocation by DB-IP](https://db-ip.com). "
     "Locations are approximate, and attackers often use other people's machines."})
 

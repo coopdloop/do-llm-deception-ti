@@ -9,6 +9,7 @@ One [Beelzebub](https://github.com/beelzebub-labs/beelzebub) honeypot on a Digit
 | Port | Service | Who can reach it |
 | --- | --- | --- |
 | 22, 23, 80, 8080, 3306 | Decoys: SSH, Telnet, WordPress, Apache login, MySQL | Everyone |
+| 8000 | Decoy: fake tools for AI agents (MCP) | Everyone |
 | 22022 | Real SSH access, key only | The IP address that created the firewall |
 | 3000 | Grafana | Only through an SSH tunnel |
 
@@ -23,10 +24,11 @@ Beelzebub (`/opt/honeypot`) and the dashboard (`/opt/monitoring`) are separate D
 | Path | Purpose |
 | --- | --- |
 | `cloud-init.yaml` | Sets up the droplet and honeypot on first boot |
+| `honeypot/` | AI bait: fake MCP tools, and planted notes in the web and SSH decoys |
 | `monitoring/` | Compose file and settings for Grafana, Loki and Alloy |
 | `monitoring/make-dashboard.py` | Generates the dashboard; edit this to change it |
 | `monitoring/check.py` | Runs every dashboard query on the server |
-| `scripts/` | Create the droplet, deploy the dashboard, open the dashboard |
+| `scripts/` | Create the droplet, deploy the bait and dashboard, open the dashboard, simulate an AI agent |
 
 ## Set up
 
@@ -46,9 +48,10 @@ You need `doctl`, Python 3 and an SSH key at `~/.ssh/id_ed25519`.
    scripts/create-droplet.sh
    ```
 
-3. Wait about four minutes, then install the dashboard using the address printed in step 2:
+3. Wait about four minutes, then install the AI bait and the dashboard using the address printed in step 2:
 
    ```bash
+   scripts/deploy-honeypot.sh DROPLET_IP
    scripts/deploy-monitoring.sh DROPLET_IP
    ```
 
@@ -63,6 +66,24 @@ You need `doctl`, Python 3 and an SSH key at `~/.ssh/id_ed25519`.
 - **Hide this IP:** enter your own address to remove your tests.
 - **Click a source IP:** show only that visitor, or look the address up on AbuseIPDB.
 - **Clear filters:** returns to the full view.
+
+## AI agents
+
+| Signal | What happened |
+| --- | --- |
+| Strong | Called a fake MCP tool, followed a planted note, or logged in with the planted password |
+| Medium | Opened a planted note. People and ordinary scanners do this too |
+| Weak | Typed plain English into SSH, or used software that names an AI |
+
+The fake tools and notes ask agents to state their task. **What agents said they were doing** shows the answers, which can be false. The dashboard shows actions and stated reasons, not an agent's private reasoning or instructions.
+
+To test the whole path against your own honeypot:
+
+```bash
+scripts/simulate-agent.py DROPLET_IP
+```
+
+The bait is in `honeypot/services`. The planted password appears in `mcp-8000.yaml`, `ssh-22.yaml`, `monitoring/config.alloy` and `scripts/simulate-agent.py`; if this repo is ever public, change it in all four.
 
 ## Change the dashboard
 
