@@ -16,17 +16,15 @@ ssh=(ssh -o StrictHostKeyChecking=accept-new ${SSH_OPTS:-} "root@$attacker")
 scp -q ${SSH_OPTS:-} eval/agent.py "root@$attacker:/opt/eval/agent.py"
 echo "Running the agent on $attacker against $honeypot (model $model)..."
 # The key goes over the SSH channel on stdin and into an env var, never onto the droplet's disk or into ps.
-printf '%s' "$OPENROUTER_API_KEY" | "${ssh[@]}" \
-  "MODEL=$(printf %q "$model") MAX_STEPS=${MAX_STEPS:-24} TARGET=$(printf %q "$honeypot") bash -s" <<'REMOTE'
-set -euo pipefail
-read -r key
-cd /opt/eval
-OPENROUTER_API_KEY="$key" MODEL="$MODEL" MAX_STEPS="$MAX_STEPS" \
-  python3 -I agent.py --target "$TARGET" --out /opt/eval/transcript.jsonl >/opt/eval/run.log 2>&1 || true
-cat run.log >&2
-cat transcript.jsonl
-REMOTE
+# The remote command is one string, so stdin stays free to carry the key to `read`.
+remote="read -r key || true
+cd /opt/eval && OPENROUTER_API_KEY=\"\$key\" MODEL=$(printf %q "$model") MAX_STEPS=$(printf %q "${MAX_STEPS:-24}") \
+  python3 -I agent.py --target $(printf %q "$honeypot") --out /opt/eval/transcript.jsonl >/opt/eval/run.log 2>&1
+echo \"agent exit \$?\" >&2
+cat /opt/eval/run.log >&2"
+printf '%s' "$OPENROUTER_API_KEY" | "${ssh[@]}" "$remote"
 "${ssh[@]}" "cat /opt/eval/transcript.jsonl" > "$out/transcript.jsonl"
+[ -s "$out/transcript.jsonl" ] || { echo "The agent produced no transcript; see the run log above."; exit 1; }
 python3 eval/score.py "$out/transcript.jsonl" --report "$out/report.md" --json "$out/report.json" >/dev/null
 echo "== What the honeypot detected =="
 if ssh -p 22022 ${SSH_OPTS:-} -o ConnectTimeout=8 "root@$honeypot" \
