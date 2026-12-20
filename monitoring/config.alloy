@@ -1,10 +1,17 @@
+// Honeypot events, plus the MCP proxy's log, which uses the same format
+local.file_match "honeypot" {
+  path_targets = [
+    {__path__ = "/honeypot/events.jsonl", job = "beelzebub"},
+    {__path__ = "/mcp/mcp.jsonl", job = "beelzebub"},
+  ]
+}
 loki.source.file "honeypot" {
-  targets    = [{__path__ = "/honeypot/events.jsonl", job = "beelzebub"}]
+  targets    = local.file_match.honeypot.targets
   forward_to = [loki.process.honeypot.receiver]
 }
 loki.process "honeypot" {
   stage.json {
-    expressions = {protocol = "event.Protocol", ip = "event.SourceIp", ts = "time", handler = "event.Handler", password = "event.Password", agent = "event.UserAgent"}
+    expressions = {protocol = "event.Protocol", ip = "event.SourceIp", ts = "time", handler = "event.Handler", password = "event.Password", agent = "event.UserAgent", body = "event.Body"}
   }
   stage.labels {
     values = {protocol = ""}
@@ -12,6 +19,11 @@ loki.process "honeypot" {
   stage.timestamp {
     source = "ts"
     format = "RFC3339"
+  }
+  // Beelzebub's copy of a proxied MCP call carries the proxy's address; keep only the proxy's own entry
+  stage.match {
+    selector = `{protocol="MCP"} |~ "\"SourceIp\":\"172\\."`
+    action   = "drop"
   }
   // Country and network owner for each source IP (DB-IP Lite)
   stage.geoip {
@@ -29,13 +41,35 @@ loki.process "honeypot" {
     source     = "agent"
     expression = `(?i)(?P<ai_software>gptbot|chatgpt|oai-searchbot|claudebot|claude-user|claude-code|anthropic|perplexity|langchain|openai)`
   }
+  stage.regex {
+    source     = "body"
+    expression = `(?P<mcp_call>"method"\s*:\s*"tools/call")`
+  }
+  stage.regex {
+    source     = "body"
+    expression = `(?P<mcp_list>"method"\s*:\s*"tools/list")`
+  }
+  stage.regex {
+    source     = "body"
+    expression = `"clientInfo"\s*:\s*\{[^}]*?"name"\s*:\s*"(?P<ai_client>[^"]{1,100})`
+  }
+  stage.json {
+    source      = "body"
+    expressions = {mcp_tool = "params.name", mcp_args = "params.arguments"}
+  }
+  stage.template {
+    source   = "mcp_said"
+    template = `{{ if and .mcp_call .mcp_tool }}{{ .mcp_tool }}: {{ .mcp_args }}{{ end }}`
+  }
   stage.template {
     source   = "ai_signal"
-    template = `{{ $h := printf "%v" .handler }}{{ if eq (printf "%v" .protocol) "MCP" }}Strong: called a fake AI tool{{ else if eq $h "ai-note-followed" }}Strong: followed a planted note{{ else if eq (printf "%v" .password) "Harbor-Backup-7391" }}Strong: used the planted password{{ else if eq $h "ai-note-read" }}Medium: opened a planted note{{ else if eq $h "ai-plain-english" }}Weak: typed plain English{{ else if .ai_software }}Weak: AI software name{{ end }}`
+    template = `{{ $h := printf "%v" .handler }}{{ $mcp := eq (printf "%v" .protocol) "MCP" }}{{ if and $mcp (or .mcp_call (ne $h "mcp-request")) }}Strong: called a fake AI tool{{ else if eq $h "ai-note-followed" }}Strong: followed a planted note{{ else if eq (printf "%v" .password) "Harbor-Backup-7391" }}Strong: used the planted password{{ else if and $mcp .mcp_list }}Medium: read the fake tool list{{ else if eq $h "ai-note-read" }}Medium: opened a planted note{{ else if .ai_client }}Weak: said hello as an AI client{{ else if eq $h "ai-plain-english" }}Weak: typed plain English{{ else if .ai_software }}Weak: AI software name{{ end }}`
   }
   stage.structured_metadata {
     values = {
       ai_signal    = "ai_signal",
+      ai_client    = "ai_client",
+      mcp_said     = "mcp_said",
       country      = "geoip_country_name",
       country_code = "geoip_country_code",
       network      = "geoip_autonomous_system_organization",
@@ -43,6 +77,29 @@ loki.process "honeypot" {
   }
   forward_to = [loki.write.local.receiver]
 }
+
+// Finished command sessions, written by sessions.py
+local.file_match "sessions" {
+  path_targets = [{__path__ = "/sessions/sessions.jsonl", job = "sessions"}]
+}
+loki.source.file "sessions" {
+  targets    = local.file_match.sessions.targets
+  forward_to = [loki.process.sessions.receiver]
+}
+loki.process "sessions" {
+  stage.json {
+    expressions = {ts = "time", ip = "session.ip", kind = "session.kind", pace = "session.pace"}
+  }
+  stage.timestamp {
+    source = "ts"
+    format = "RFC3339"
+  }
+  stage.structured_metadata {
+    values = {ip = "", kind = "", pace = ""}
+  }
+  forward_to = [loki.write.local.receiver]
+}
+
 loki.write "local" {
   endpoint {
     url = "http://loki:3100/loki/api/v1/push"

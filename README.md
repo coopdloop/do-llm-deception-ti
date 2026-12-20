@@ -27,6 +27,7 @@ Beelzebub (`/opt/honeypot`) and the dashboard (`/opt/monitoring`) are separate D
 | `honeypot/` | AI bait: fake MCP tools, and planted notes in the web and SSH decoys |
 | `monitoring/` | Compose file and settings for Grafana, Loki and Alloy |
 | `monitoring/make-dashboard.py` | Generates the dashboard; edit this to change it |
+| `monitoring/sessions.py` | Groups commands into sessions and labels their pace |
 | `monitoring/check.py` | Runs every dashboard query on the server |
 | `scripts/` | Create the droplet, deploy the bait and dashboard, open the dashboard, simulate an AI agent |
 
@@ -72,10 +73,20 @@ You need `doctl`, Python 3 and an SSH key at `~/.ssh/id_ed25519`.
 | Signal | What happened |
 | --- | --- |
 | Strong | Called a fake MCP tool, followed a planted note, or logged in with the planted password |
-| Medium | Opened a planted note. People and ordinary scanners do this too |
-| Weak | Typed plain English into SSH, or used software that names an AI |
+| Medium | Read the list of fake tools, or opened a planted note. People and ordinary scanners do this too |
+| Weak | Introduced itself as an AI client (MCP), typed plain English into SSH, or used software that names an AI |
 
 The fake tools and notes ask agents to state their task. **What agents said they were doing** shows the answers, which can be false. The dashboard shows actions and stated reasons, not an agent's private reasoning or instructions.
+
+An nginx proxy in front of port 8000 records every MCP request, because Beelzebub only logs tool calls. It does not see port scans that never send a request.
+
+`monitoring/sessions.py` groups commands into sessions, which end after five quiet minutes, and labels their pace:
+
+| Pace | Meaning |
+| --- | --- |
+| Scripted | Commands arrive as fast as the network allows |
+| Adapting | Varied commands with uneven pauses: possibly an AI agent, possibly a person |
+| Unclear | Too little to tell |
 
 To test the whole path against your own honeypot:
 

@@ -83,13 +83,27 @@ add("timeseries", "Events over time, by decoy type", 0, 4, 24, 8,
 table("AI suspected", 0, 12, 11, ["ip", "ai_signal"], " | ai_signal!=``", h=9)
 add("logs", "What agents said they were doing", 11, 12, 13, 9,
     BASE + " | ai_signal=~`Strong.*` | json body=`event.Body` | line_format `{{.ip}}  "
-           "{{if .body}}{{.body}}{{else if .command}}{{.command | replace \"|map[\" \": \"}}"
+           "{{if .mcp_said}}{{.mcp_said}}{{else if .body}}{{.body}}{{else if .command}}{{.command | replace \"|map[\" \": \"}}"
            "{{else if .path}}{{.path | replace \"+\" \" \" | replace \"%20\" \" \"}}"
            "{{else}}logged in with the planted password{{end}}`",
     {"showTime": True, "sortOrder": "Descending", "wrapLogMessage": True, "enableLogDetails": True}, "range",
     description="Agents' own words. They can be false or made up.")
 
-add("geomap", "Where connections come from", 0, 21, 14, 11,
+NAMES["ai_client"] = "Client name"
+table("AI clients that connected", 0, 21, 7, ["ip", "ai_client"], " | ai_client!=``")
+SESSIONS = "{job=`sessions`} | ip!=`$exclude` | ip=~`$only`"
+add("table", "Command sessions by pace", 7, 21, 7, 8,
+    f"topk(10, sum by (pace,ip,kind) (count_over_time({SESSIONS} [$__range])))", {"showHeader": True},
+    field={"defaults": {}, "overrides": [override("Events", displayName="Sessions", custom__width=90)]},
+    transformations=rows(["pace", "ip", "kind"]),
+    description="Scripted: commands arrive as fast as the network allows. Adapting: varied commands with "
+                "uneven pauses, possibly an AI agent or a person. Unclear: too little to tell.")
+add("logs", "Latest command sessions", 14, 21, 10, 8,
+    SESSIONS + " | json actions=`session.actions`,seconds=`session.seconds`,first=`session.first` | line_format "
+               "`{{.pace}}  {{.kind}}  {{.ip}}  {{.actions}} commands in {{.seconds}}s, starting: {{.first}}`",
+    {"showTime": True, "sortOrder": "Descending", "wrapLogMessage": True, "enableLogDetails": True}, "range")
+
+add("geomap", "Where connections come from", 0, 29, 14, 11,
     count_by(["country", "country_code"], " | country_code!=``"),
     {"view": {"id": "coords", "lat": 20, "lon": 10, "zoom": 1.6},
      "basemap": {"type": "default", "name": "Base map"},
@@ -105,21 +119,21 @@ add("geomap", "Where connections come from", 0, 21, 14, 11,
     transformations=[{"id": "labelsToFields", "options": {}}, {"id": "merge", "options": {}},
         {"id": "organize", "options": {"excludeByName": {"Time": True},
             "renameByName": {"country": "Country", "Value #A": "Events", "Value": "Events"}}}])
-table("Top countries", 14, 21, 10, ["country"], " | country!=``", h=11)
+table("Top countries", 14, 29, 10, ["country"], " | country!=``", h=11)
 
-table("Busiest source IPs", 0, 32, 14, ["ip", "country", "network"])
-table("Top networks", 14, 32, 10, ["network"], " | network!=``")
-table("Most-tried logins", 0, 40, 12, ["user", "password"], " | password!=``")
-table("Commands typed by visitors", 12, 40, 12, ["command"], " | command!=``")
-table("Most-requested web pages", 0, 48, 12, ["method", "path"], " | path!=``")
-table("Client software", 12, 48, 12, ["software"],
+table("Busiest source IPs", 0, 40, 14, ["ip", "country", "network"])
+table("Top networks", 14, 40, 10, ["network"], " | network!=``")
+table("Most-tried logins", 0, 48, 12, ["user", "password"], " | password!=``")
+table("Commands typed by visitors", 12, 48, 12, ["command"], " | command!=``")
+table("Most-requested web pages", 0, 56, 12, ["method", "path"], " | path!=``")
+table("Client software", 12, 56, 12, ["software"],
       " | label_format software=`{{if .agent}}{{.agent}}{{else}}{{.ssh_client}}{{end}}` | software!=``")
-table("Decoys touched", 0, 56, 8, ["decoy"], " | decoy!=``", h=10)
-add("logs", "Latest events", 8, 56, 16, 10,
+table("Decoys touched", 0, 64, 8, ["decoy"], " | decoy!=``", h=10)
+add("logs", "Latest events", 8, 64, 16, 10,
     BASE + " | line_format `{{.protocol}}  {{.ip}}  {{.country}}  {{.user}} {{.password}} "
            "{{.command}} {{.method}} {{.path}}`",
     {"showTime": True, "sortOrder": "Descending", "wrapLogMessage": True, "enableLogDetails": True}, "range")
-add("text", "", 0, 66, 24, 2, None, {"mode": "markdown", "content":
+add("text", "", 0, 74, 24, 2, None, {"mode": "markdown", "content":
     "Country and network data: [IP Geolocation by DB-IP](https://db-ip.com). "
     "Locations are approximate, and attackers often use other people's machines."})
 

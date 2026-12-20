@@ -7,7 +7,7 @@ host=${1:?Usage: deploy-honeypot.sh <droplet-ip>}
 # shellcheck disable=SC2206
 ssh=(ssh -p 22022 ${SSH_OPTS:-} "root@$host")
 
-COPYFILE_DISABLE=1 tar -cf - compose.yml services |
+COPYFILE_DISABLE=1 tar -cf - compose.yml mcp-proxy.conf services |
   "${ssh[@]}" 'rm -rf /opt/honeypot/new && mkdir -p /opt/honeypot/new && tar --no-same-owner -xf - -C /opt/honeypot/new 2>/dev/null'
 
 "${ssh[@]}" 'bash -s' <<'REMOTE'
@@ -19,24 +19,30 @@ cp new/services/*.yaml new/configurations/services/
 # Check the new settings in a throwaway container before touching the live one
 docker run --rm --network none --entrypoint /main -v "$PWD/new/configurations:/configurations:ro" \
   -v "$PWD/state:/state" "$(docker inspect -f '{{.Image}}' beelzebub)" validate
+mkdir -p mcp-log new/log
+docker run --rm --network none --tmpfs /tmp -v "$PWD/new/mcp-proxy.conf:/etc/nginx/nginx.conf:ro" \
+  -v "$PWD/new/log:/log" "$(awk '/image: nginx:/{print $2}' new/compose.yml)" nginx -t
 rm -rf previous && mkdir previous && cp -r $config compose.yml previous/
+[ ! -f mcp-proxy.conf ] || cp mcp-proxy.conf previous/
 healthy() {
   for _ in $(seq 1 60); do
     [ "$(curl -s -m 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)" = 401 ] &&
       [ "$(curl -s -m 2 -o /dev/null -w '%{http_code}' http://127.0.0.1/llms.txt)" = 200 ] &&
-      [ "$(curl -s -m 2 -o /dev/null -w '%{http_code}' -X DELETE http://127.0.0.1:8000/mcp)" != 000 ] && return
+      [[ ! "$(curl -s -m 2 -o /dev/null -w '%{http_code}' -X DELETE http://127.0.0.1:8000/mcp)" =~ ^(000|50.)$ ]] && return
     sleep 0.5
   done
   return 1
 }
-cp new/services/*.yaml $config/services/ && cp new/compose.yml compose.yml
+cp new/services/*.yaml $config/services/ && cp new/compose.yml new/mcp-proxy.conf .
 if docker compose up -d --force-recreate && healthy; then
   rm -rf new; echo "Honeypot updated"
 else
   echo "Honeypot did not come back; restoring the previous settings"
   docker compose logs --tail 20
+  docker compose down
   rm -f $config/services/*.yaml && cp previous/configurations/services/*.yaml $config/services/
   cp previous/compose.yml compose.yml
+  [ ! -f previous/mcp-proxy.conf ] || cp previous/mcp-proxy.conf .
   docker compose up -d --force-recreate
   exit 1
 fi

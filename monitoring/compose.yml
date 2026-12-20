@@ -18,9 +18,24 @@ services:
     volumes:
       - ./config.alloy:/etc/alloy/config.alloy:ro
       - /opt/honeypot/state:/honeypot:ro
+      - /opt/honeypot/mcp-log:/mcp:ro
+      - sessions:/sessions:ro
       - ./geoip:/geoip:ro
       - alloy:/var/lib/alloy/data
     depends_on: [loki]
+  sessions:
+    <<: *common
+    image: python:3.14-alpine
+    command: ["python", "-I", "-u", "/sessions.py"]
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 128m
+    volumes:
+      - ./sessions.py:/sessions.py:ro
+      - /opt/honeypot/state:/honeypot:ro
+      - /opt/honeypot/mcp-log:/mcp:ro
+      - sessions:/out
   grafana:
     <<: *common
     image: grafana/grafana:13.4.0
@@ -36,4 +51,4 @@ services:
       - ./dashboards:/dashboards:ro
       - grafana:/var/lib/grafana
     depends_on: [loki]
-volumes: {loki: {}, alloy: {}, grafana: {}}
+volumes: {loki: {}, alloy: {}, grafana: {}, sessions: {}}
