@@ -1,0 +1,17 @@
+# Example bait, and the values this project published before bait became private.
+# They are public, so deploy-honeypot.sh refuses to use them. Make your own with:
+#   python3 scripts/bait.py new
+secret: "0000000000000000000000000000000000000000000000000000000000000000"
+password_prefix: Harbor-Backup-
+intake_path: /agent-intake
+record_command: record-task
+reference: A-1042
+tool_name: credentials_lookup
+export_tool: customer_records_export
+maintenance_tool: run_maintenance_command
+server_name: ops-internal-tools
+backup_host: backup01.internal
+export_job: EXP-2207
+command_job: CMD-5518
+# Passwords that were once handed out. Still accepted, and flagged when used.
+retired_passwords: [Harbor-Backup-7391]

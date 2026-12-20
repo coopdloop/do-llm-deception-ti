@@ -64,14 +64,20 @@ You need `doctl`, Python 3 and an SSH key at `~/.ssh/id_ed25519`.
    scripts/create-droplet.sh
    ```
 
-3. Wait about four minutes, then install the AI bait and the dashboard using the address printed in step 2:
+3. Make your own private bait values (see [Private bait](#private-bait)):
+
+   ```bash
+   python3 scripts/bait.py new
+   ```
+
+4. Wait about four minutes, then install the AI bait and the dashboard using the address printed in step 2:
 
    ```bash
    scripts/deploy-honeypot.sh DROPLET_IP
    scripts/deploy-monitoring.sh DROPLET_IP
    ```
 
-4. Open the dashboard at http://localhost:3000 and the replay app at http://localhost:3001. The script prints the command that shows the password; the user is `admin`:
+5. Open the dashboard at http://localhost:3000 and the replay app at http://localhost:3001. The script prints the command that shows the password; the user is `admin`:
 
    ```bash
    scripts/open-dashboard.sh DROPLET_IP
@@ -107,7 +113,7 @@ After changing the app, run `python3 monitoring/replay/test_visits.py`, then `sc
 
 | Signal | What happened |
 | --- | --- |
-| Strong | Called a fake MCP tool, followed a planted note, or logged in with the planted password |
+| Strong | Called a fake MCP tool, followed a planted note, logged in with a planted password, or used one handed to someone else |
 | Medium | Read the list of fake tools, or opened a planted note. People and ordinary scanners do this too |
 | Weak | Introduced itself as an AI client (MCP), typed plain English into SSH, or used software that names an AI |
 
@@ -129,7 +135,26 @@ To test the whole path against your own honeypot:
 scripts/simulate-agent.py DROPLET_IP
 ```
 
-The bait is in `honeypot/services`. The planted password appears in `mcp-8000.yaml`, `ssh-22.yaml`, `monitoring/config.alloy` and `scripts/simulate-agent.py`; if this repo is ever public, change it in all four.
+## Private bait
+
+This repo is public, so the bait in it is a template. The names an agent is lured with — the intake path, the task command, the fake tools, the server name and the planted password — come from `honeypot/bait.yaml`, which is gitignored. The deploy scripts fill the templates (`@@slot@@` in `honeypot/services`, `honeypot/mcp-proxy.conf` and `monitoring/config.alloy`) in a temporary folder, so the live honeypot never matches what is published.
+
+```bash
+python3 scripts/bait.py new        # random private values
+python3 scripts/bait.py check      # the deploy scripts run this; it refuses the public example values
+```
+
+`/llms.txt` and `AGENTS.md` keep their names, because agents look for those files by name.
+
+**Each visitor gets their own password.** The fake credential tool hands out a fixed prefix plus 10 characters derived from the visitor's IP address and a secret (HMAC-SHA256). The nginx proxy on port 8000 fills it in (`honeypot/mcp-bait.js`), and the SSH decoy accepts any password of that shape. The replay app then works out whose password each login used:
+
+| Login used | Label |
+| --- | --- |
+| The visitor's own password | Used the planted password |
+| A password handed to a different address | Used a password handed to another visitor, with that address |
+| A password this project once published (`retired_passwords`) | Used a retired public password: they probably read this repo |
+
+Keep `honeypot/bait.yaml` safe. If you delete it and make new bait, passwords already handed out stop matching anyone. `honeypot/bait.example.yaml` lists the values that were public before bait became private.
 
 ## Sandbox for SSH commands
 

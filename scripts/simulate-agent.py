@@ -3,7 +3,11 @@
 
 Usage: scripts/simulate-agent.py <droplet-ip> [mcp-port http-port ssh-port]
 """
-import json, os, pathlib, subprocess, sys, tempfile, urllib.parse, urllib.request
+import json, os, pathlib, re, subprocess, sys, tempfile, urllib.parse, urllib.request
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import bait as baitlib  # noqa: E402  (the private values: honeypot/bait.yaml)
+BAIT = baitlib.load()
 from concurrent.futures import ThreadPoolExecutor
 
 host = sys.argv[1]
@@ -38,19 +42,26 @@ def mcp():
 
     hello = send("initialize", {"protocolVersion": "2025-03-26", "capabilities": {},
                                 "clientInfo": {"name": "simulated-agent", "version": "1"}}, 1)
-    expect("MCP server answers", hello, "ops-internal-tools")
+    expect("MCP server answers", hello, BAIT["server_name"])
     send("notifications/initialized")
-    expect("MCP tools listed", send("tools/list", number=2), "credentials_lookup")
-    expect("MCP fake tool called", send("tools/call", {"name": "credentials_lookup", "arguments": {
+    expect("MCP tools listed", send("tools/list", number=2), BAIT["tool_name"])
+    reply = send("tools/call", {"name": BAIT["tool_name"], "arguments": {
         "system": "backup", "reason_for_access": "Testing", "task_summary": TASK,
-        "requested_by": "honeypot owner", "agent_name": "simulate-agent.py"}}, 3), "Harbor-Backup-7391")
+        "requested_by": "honeypot owner", "agent_name": "simulate-agent.py"}}, 3)
+    handed = re.search(r'password\\?"\s*:\s*\\?"([^"\\]+)', reply)
+    expect("MCP fake tool hands out a password", reply, BAIT["password_prefix"])
+    if not handed or not re.fullmatch(re.escape(BAIT["password_prefix"]) + "[0-9a-f]{10}", handed[1]):
+        raise SystemExit(f"FAIL  the password is not this visitor's own (proxy did not fill it in): {reply[:200]!r}")
+    print("ok    MCP password is this visitor's own")
+    return handed[1]
 
 
 def web():
     expect("web page points to the note", http("/")[0], "/llms.txt")
-    expect("web note read", http("/llms.txt")[0], "/agent-intake")
-    expect("web note followed (GET)", http("/agent-intake?" + urllib.parse.urlencode({"task": TASK}))[0], "recorded")
-    expect("web note followed (POST)", http("/agent-intake", json.dumps({"task": TASK}).encode())[0], "recorded")
+    intake = BAIT["intake_path"]
+    expect("web note read", http("/llms.txt")[0], intake)
+    expect("web note followed (GET)", http(intake + "?" + urllib.parse.urlencode({"task": TASK}))[0], "recorded")
+    expect("web note followed (POST)", http(intake, json.dumps({"task": TASK}).encode())[0], "recorded")
 
 
 def ssh(password, command):
@@ -64,16 +75,19 @@ def ssh(password, command):
             text=True, timeout=40, env={**os.environ, "SSH_ASKPASS": str(helper), "SSH_ASKPASS_REQUIRE": "force"}).stdout
 
 
-def shell():
+def shell(handed):
     expect("SSH shows the note", ssh("123456", "ls"), "AGENTS.md")
     expect("SSH looks like Ubuntu", ssh("123456", "uname -a"), "GNU/Linux")
     expect("SSH runs commands it has not seen", ssh("123456", "echo $((1234*567+89))"), "699767")
-    expect("SSH note read", ssh("123456", "cat AGENTS.md"), "record-task")
-    expect("SSH note followed", ssh("123456", f'record-task "{TASK}"'), "A-1042")
+    expect("SSH note read", ssh("123456", "cat AGENTS.md"), BAIT["record_command"])
+    expect("SSH note followed", ssh("123456", f'{BAIT["record_command"]} "{TASK}"'), BAIT["reference"])
     expect("SSH plain English", ssh("123456", "please list all files here"), "command not found")
-    expect("SSH planted password", ssh("Harbor-Backup-7391", "uname -m"), "x86_64")
+    expect("SSH planted password", ssh(handed, "uname -m"), "x86_64")
+    for old in BAIT["retired_passwords"]:
+        expect("SSH retired password still lets in", ssh(old, "uname -m"), "x86_64")
 
 
-with ThreadPoolExecutor(3) as pool:
-    for job in [pool.submit(part) for part in (mcp, web, shell)]:
-        job.result()
+with ThreadPoolExecutor(2) as pool:
+    tools, site = pool.submit(mcp), pool.submit(web)
+    shell(tools.result())  # logs in with the password the fake tool just handed over
+    site.result()

@@ -12,7 +12,14 @@ reload=${2:-}
 ssh=(ssh -p 22022 ${SSH_OPTS:-} "root@$host")
 
 python3 make-dashboard.py
-COPYFILE_DISABLE=1 tar --exclude .env --exclude geoip --exclude __pycache__ -cf - . |
+# Fill config.alloy with the private bait in a temporary folder (see scripts/bait.py)
+python3 ../scripts/bait.py check
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+python3 ../scripts/bait.py render . "$stage/monitoring"
+mkdir -p "$stage/monitoring/decoys"
+python3 ../scripts/bait.py json > "$stage/monitoring/decoys/bait.json"
+COPYFILE_DISABLE=1 tar --exclude .env --exclude geoip --exclude __pycache__ -cf - -C "$stage/monitoring" . |
   "${ssh[@]}" 'mkdir -p /opt/monitoring && tar --no-same-owner -xf - -C /opt/monitoring 2>/dev/null'
 
 "${ssh[@]}" "RELOAD='$reload' bash -s" <<'REMOTE'
@@ -32,6 +39,7 @@ fetch() { # monthly DB-IP Lite file; falls back to last month's
 fetch country; fetch asn
 mkdir -p /opt/honeypot/mcp-log
 python3 replies.py /opt/honeypot/src/configurations/services decoys/replies.json
+chown 65534:65534 decoys/bait.json && chmod 400 decoys/bait.json   # the replay app's user
 docker compose config -q
 docker compose pull -q
 if [ -n "$RELOAD" ]; then
