@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims
 for [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- The bait is private. Its names and values come from a gitignored `honeypot/bait.yaml`
+  made by `scripts/bait.py new`; the repository holds templates and refuses to deploy
+  the public example values.
+- The fake credential tool hands each visitor their own password, derived from their
+  IP address with HMAC-SHA256 by the MCP proxy. The replay app labels logins that use
+  another visitor's password, or a password this project once published.
+
 ## [0.1.0] - 2026-12-20
 
 First public release.
