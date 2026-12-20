@@ -5,3 +5,4 @@ events*.jsonl
 monitoring/dashboards/honeypot.json
 .DS_Store
 __pycache__/
+eval/runs/

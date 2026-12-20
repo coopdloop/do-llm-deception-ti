@@ -34,7 +34,8 @@ Beelzebub (`/opt/honeypot`) and the dashboard (`/opt/monitoring`) are separate D
 | `monitoring/replay/` | Web app that replays each visit step by step |
 | `monitoring/replies.py` | Saves the decoys' replies so the replay app can look them up |
 | `monitoring/check.py` | Checks the replay app and every dashboard query on the server |
-| `scripts/` | Create the droplet, deploy the bait and dashboard, open the dashboard, simulate an AI agent |
+| `scripts/` | Create the droplet, deploy the bait and dashboard, open the dashboard, simulate an AI agent, run an eval |
+| `eval/` | Point a real AI agent at the honeypot and score what it did |
 
 ## Set up
 
@@ -146,6 +147,42 @@ honeypot/sandbox/test.sh BEELZEBUB_IMAGE BEELZEBUB_CONFIG_FOLDER GVISOR_FOLDER
 Edit `monitoring/make-dashboard.py`, then run `scripts/deploy-monitoring.sh DROPLET_IP` again. The honeypot keeps running.
 
 Add `--reload-history` to rebuild the dashboard's copy of the events from the honeypot's log. Use it after changing what Alloy adds to each event, then run the command once more without it: an old entry can stay hidden until Loki restarts. Events older than 30 days are not reloaded.
+
+## Evaluate against a real AI agent
+
+`eval/` points an AI agent at the honeypot and scores whether your bait and detection catch it. The agent is small and auditable, and its tools only reach the honeypot's address, so it cannot touch anything else.
+
+1. Create a throwaway attacker droplet. Its firewall blocks all outbound traffic except DNS, HTTPS for the model API, and the one honeypot:
+
+   ```bash
+   scripts/create-attacker.sh HONEYPOT_IP
+   ```
+
+2. Get a short-lived, spend-capped key from [OpenRouter](https://openrouter.ai), pick a model, and run the eval. The key goes over SSH into an environment variable, never onto the droplet's disk:
+
+   ```bash
+   OPENROUTER_API_KEY=sk-or-... MODEL=anthropic/claude-3.5-sonnet scripts/run-eval.sh ATTACKER_IP HONEYPOT_IP --destroy
+   ```
+
+   It runs the agent, scores the transcript, cross-checks what the honeypot detected, and with `--destroy` deletes the attacker droplet. Reports are saved under `eval/runs/`.
+
+The report rates the strongest signal the honeypot would raise (Strong, Medium, Weak or None) and shows, step by step, whether the agent read the planted notes, named itself to the fake tools, revealed its task, and used the planted password.
+
+To try the plumbing without a key or a second droplet, run the agent from your own computer against a fake model:
+
+```bash
+TARGET=HONEYPOT_IP python3 eval/mock_model.py &
+OPENROUTER_API_KEY=mock API_BASE=http://127.0.0.1:8700 python3 eval/agent.py --target HONEYPOT_IP --out t.jsonl
+python3 eval/score.py t.jsonl
+```
+
+Delete the attacker droplet and its firewall when finished:
+
+```bash
+doctl compute droplet delete honeypot-attacker
+doctl compute firewall delete "$(doctl compute firewall list --format ID,Name --no-header | awk '$2=="honeypot-eval-fw"{print $1}')"
+doctl compute tag delete honeypot-eval
+```
 
 ## Good to know
 
