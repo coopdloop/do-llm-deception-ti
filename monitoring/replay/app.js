@@ -76,11 +76,13 @@ for (const id of ['search', 'hide']) $(id).oninput = () => { if (id === 'hide') 
 for (const id of ['acted', 'group']) $(id).onchange = () => { save(id, $(id).checked ? 'yes' : 'no'); reset(); };
 function reset() { shown = PAGE; drawList(); }
 
+// A complete address matches only itself, so 1.2.3.4 does not also find 11.2.3.45
+const wholeIp = w => /^\d{1,3}(\.\d{1,3}){3}$/.test(w) || /^[0-9a-f]*:[0-9a-f:]*:[0-9a-f]*$/.test(w);
 function chosen() {
   const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean), hide = $('hide').value.trim();
   const rows = visits.filter(v => v.ip !== hide && v.decoys.some(d => !off.has(d)) &&
     (!$('acted').checked || v.commands || v.requests || v.data || v.tools) &&
-    (!words.length || words.every(w => [v.ip, v.country, v.network, v.headline, v.verdict.label, ...v.ai].join(' ').toLowerCase().includes(w))));
+    (!words.length || words.every(w => wholeIp(w) ? v.ip.toLowerCase() === w : [v.ip, v.country, v.network, v.headline, v.verdict.label, ...v.ai].join(' ').toLowerCase().includes(w))));
   if (!$('group').checked) return rows.map(v => ({ v, n: 1 }));
   const groups = new Map();
   for (const v of rows) {

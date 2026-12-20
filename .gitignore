@@ -7,3 +7,4 @@ monitoring/dashboards/honeypot.json
 __pycache__/
 eval/runs/
 benchmark/runs/
+honeypot/bait.yaml

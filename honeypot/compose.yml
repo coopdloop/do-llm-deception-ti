@@ -27,6 +27,7 @@ services:
     ports: ["8000:8000"]
     volumes:
       - ./mcp-proxy.conf:/etc/nginx/nginx.conf:ro
+      - ./mcp-bait.js:/etc/nginx/njs/bait.js:ro
       - ./mcp-log:/log
     depends_on: [beelzebub]
     logging:

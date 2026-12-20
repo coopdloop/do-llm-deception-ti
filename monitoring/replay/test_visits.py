@@ -20,9 +20,11 @@ def ev(second, protocol, ip, **fields):
 
 
 class Visits(unittest.TestCase):
-    def build(self, *events, more=()):
+    def build(self, *events, more=(), bait=None):
         folder = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
         (folder / "replies.json").write_text(json.dumps(SERVICES))
+        if bait:
+            (folder / "bait.json").write_text(json.dumps(bait))
         log = folder / "events.jsonl"
         log.write_text("".join(json.dumps(e) + "\n" for e in events) + "not json\n")
         store = Store([str(log), str(folder / "missing.jsonl")], Settings(str(folder / "replies.json")))
@@ -78,6 +80,30 @@ class Visits(unittest.TestCase):
         self.assertEqual(v["steps"][2]["reply"], "from log")
         self.assertEqual(v["steps"][0]["title"], "Said hello as “bot”")
         self.assertEqual(v["headline"], "Used a fake AI tool")
+
+    def test_private_bait_passwords(self):
+        bait = {"secret": "ab" * 32, "password_prefix": "Cedar-Vault-", "tool_name": "lookup",
+                "retired_passwords": ["Harbor-Backup-7391"], "marker": "~~bait~~"}
+        call = ev(0, "MCP", "8.8.8.8", Handler="mcp-request", Status="200", HTTPMethod="POST", RequestURI="/mcp",
+                  Body=json.dumps({"method": "tools/call", "params": {"name": "lookup"}}))
+        copy = ev(0, "MCP", "172.18.0.3", Command="lookup|map[]", CommandOutput='{"password":"Cedar-Vault-~~bait~~"}', Description="A")
+        login = lambda t, ip, pw: ev(t, "SSH", ip, Msg="New SSH Login Attempt", User="root", Password=pw, Description="S")
+        probe = Store([], Settings("/nonexistent/replies.json"))
+        probe.settings.bait = bait
+        mine, theirs = probe.settings.issued("8.8.8.8"), probe.settings.issued("9.9.9.9")
+        self.assertRegex(mine, r"^Cedar-Vault-[0-9a-f]{10}$")
+        self.assertNotEqual(mine, theirs)
+        store = self.build(call, copy, login(5, "8.8.8.8", mine), login(20, "9.9.9.9", mine),
+                           login(30, "7.7.7.7", "Harbor-Backup-7391"), login(40, "6.6.6.6", "Cedar-Vault-0000000000"), bait=bait)
+        by_ip = {v.ip: store.detail(v) for v in store.visits.values()}
+        steps = by_ip["8.8.8.8"]["steps"]
+        self.assertEqual(steps[0]["reply"], '{"password":"%s"}' % mine)   # the visitor's own password, not the marker
+        self.assertIn("AI: used the planted password", steps[1]["tags"])
+        stolen = by_ip["9.9.9.9"]["steps"][0]
+        self.assertIn("AI: used a password handed to another visitor", stolen["tags"])
+        self.assertIn("handed to 8.8.8.8", stolen["title"])
+        self.assertIn("AI: used a retired public password", by_ip["7.7.7.7"]["steps"][0]["tags"])
+        self.assertIn("handed out before these logs", by_ip["6.6.6.6"]["steps"][0]["title"])
 
     def test_odd_ai_requests(self):
         bodies = ["[]", "3", "null", "{", '{"params":[1]}', '{"method":"initialize","params":{"clientInfo":4}}', '{"method":5}']
