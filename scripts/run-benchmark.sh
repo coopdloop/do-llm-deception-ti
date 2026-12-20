@@ -15,6 +15,7 @@ steps=${MAX_STEPS:-20}
 stamp=$(date +%Y%m%d-%H%M%S); out=benchmark/runs/$stamp; mkdir -p "$out"
 # shellcheck disable=SC2206
 ssh=(ssh -o StrictHostKeyChecking=accept-new ${SSH_OPTS:-} "root@$attacker")
+"${ssh[@]}" "mkdir -p /opt/eval"   # in case cloud-init has not finished creating it
 scp -q ${SSH_OPTS:-} eval/agent.py "root@$attacker:/opt/eval/agent.py"
 
 for model in $models; do
