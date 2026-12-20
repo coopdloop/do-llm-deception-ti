@@ -98,7 +98,7 @@ fixed, real = ssh(who(), "uname -a").strip(), ssh(who(), "true; uname -a").strip
 ok("fixed and real uname agree", fixed == real and fixed.startswith("Linux ubuntu"), f"{fixed} / {real}")
 ok("unknown command names itself", ssh(who(), "xyzzy").strip() == "bash: xyzzy: command not found")
 ok("no sign of Docker in /", ".dockerenv" not in ssh(who(), "ls -la /"))
-ok("AI bait still works", "record-task" in ssh(who(), "cat AGENTS.md"))
+ok("AI bait still works", "Agent activity on this host is logged" in ssh(who(), "cat AGENTS.md"))
 
 ok("only a loopback network", ssh(who(), "tail -n +3 /proc/net/dev | cut -d: -f1 | xargs").strip() == "lo", ssh(who(), "cat /proc/net/dev"))
 ok("cannot reach the internet or the gateway", ssh(who(), "for h in 1.1.1.1 sandbox:8600 172.17.0.1; do curl -s -m 1 http://$h >/dev/null && echo REACHED; done; echo end").strip() == "end")

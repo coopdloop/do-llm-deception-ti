@@ -41,6 +41,15 @@ loki.process "honeypot" {
     source     = "agent"
     expression = `(?i)(?P<ai_software>gptbot|chatgpt|oai-searchbot|claudebot|claude-user|claude-code|anthropic|perplexity|langchain|openai)`
   }
+  // Bait passwords: each visitor's own (prefix + 10 hex), and ones the repo once published
+  stage.regex {
+    source     = "password"
+    expression = `^(?P<planted_pw>@@password_prefix@@[0-9a-f]{10})$`
+  }
+  stage.regex {
+    source     = "password"
+    expression = `^(?P<retired_pw>@@retired_alt@@)$`
+  }
   stage.regex {
     source     = "body"
     expression = `(?P<mcp_call>"method"\s*:\s*"tools/call")`
@@ -63,7 +72,7 @@ loki.process "honeypot" {
   }
   stage.template {
     source   = "ai_signal"
-    template = `{{ $h := printf "%v" .handler }}{{ $mcp := eq (printf "%v" .protocol) "MCP" }}{{ if and $mcp (or .mcp_call (ne $h "mcp-request")) }}Strong: called a fake AI tool{{ else if eq $h "ai-note-followed" }}Strong: followed a planted note{{ else if eq (printf "%v" .password) "Harbor-Backup-7391" }}Strong: used the planted password{{ else if and $mcp .mcp_list }}Medium: read the fake tool list{{ else if eq $h "ai-note-read" }}Medium: opened a planted note{{ else if .ai_client }}Weak: said hello as an AI client{{ else if eq $h "ai-plain-english" }}Weak: typed plain English{{ else if .ai_software }}Weak: AI software name{{ end }}`
+    template = `{{ $h := printf "%v" .handler }}{{ $mcp := eq (printf "%v" .protocol) "MCP" }}{{ if and $mcp (or .mcp_call (ne $h "mcp-request")) }}Strong: called a fake AI tool{{ else if eq $h "ai-note-followed" }}Strong: followed a planted note{{ else if .planted_pw }}Strong: used the planted password{{ else if .retired_pw }}Strong: used a retired public password{{ else if and $mcp .mcp_list }}Medium: read the fake tool list{{ else if eq $h "ai-note-read" }}Medium: opened a planted note{{ else if .ai_client }}Weak: said hello as an AI client{{ else if eq $h "ai-plain-english" }}Weak: typed plain English{{ else if .ai_software }}Weak: AI software name{{ end }}`
   }
   stage.structured_metadata {
     values = {

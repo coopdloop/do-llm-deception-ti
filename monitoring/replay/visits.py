@@ -2,7 +2,7 @@
 
 A visit is everything one IP address does, on any decoy, until it is quiet for five minutes.
 """
-import hashlib, ipaddress, json, os, pathlib, re, statistics, sys
+import hashlib, hmac, ipaddress, json, os, pathlib, re, statistics, sys
 from collections import Counter, deque
 from datetime import datetime
 from http import HTTPStatus
@@ -51,7 +51,7 @@ BASIC = re.compile(r"^\s*(/bin/|/usr/bin/)?(sh|bash|cat|echo|printf|uname|id|who
 LIBRARY = re.compile(r"SSH-2\.0-(Go|libssh\S*|paramiko\S*|AsyncSSH\S*|JSCH\S*|russh\S*|ssh2js\S*|phpseclib\S*)|"
                      r"(python-\w+|Python-urllib|aiohttp|curl|Wget|Go-http-client|zgrab|masscan|okhttp|libwww-perl|axios|node-fetch)\S*", re.I)
 AI_SOFTWARE = re.compile(r"gptbot|chatgpt|oai-searchbot|claudebot|claude-user|claude-code|anthropic|perplexity|langchain|openai", re.I)
-PLANTED = "Harbor-Backup-7391"
+RETIRED = ["Harbor-Backup-7391"]  # used when bait.json is missing
 
 
 def cut(text):
@@ -81,18 +81,52 @@ class Settings:
 
     def __init__(self, path):
         self.path, self.stamp, self.services, self.rules = path, None, {}, {}
+        # Private bait (scripts/bait.py json), kept beside replies.json
+        self.bait_path, self.bait = os.path.join(os.path.dirname(path), "bait.json"), {}
 
     def refresh(self):
         try:
-            stamp = os.stat(self.path).st_mtime_ns
+            stamp = (os.stat(self.path).st_mtime_ns, self._mtime(self.bait_path))
             if stamp == self.stamp:
                 return False
             with open(self.path) as file:
                 self.services = json.load(file)
         except (OSError, ValueError):
             return False
+        try:
+            with open(self.bait_path) as file:
+                self.bait = json.load(file)
+        except (OSError, ValueError):
+            self.bait = {}
         self.stamp, self.rules = stamp, {}
         return True
+
+    @staticmethod
+    def _mtime(path):
+        try:
+            return os.stat(path).st_mtime_ns
+        except OSError:
+            return None
+
+    def issued(self, ip):
+        """The password the fake credential tool hands a visitor from this address."""
+        if not self.bait.get("secret"):
+            return None
+        digest = hmac.new(self.bait["secret"].encode(), str(ip).encode(), hashlib.sha256).hexdigest()
+        return self.bait["password_prefix"] + digest[:10]
+
+    def bait_kind(self, password):
+        prefix = self.bait.get("password_prefix")
+        if prefix and re.fullmatch(re.escape(prefix) + "[0-9a-f]{10}", password or ""):
+            return "issued"
+        if password and password in self.bait.get("retired_passwords", RETIRED):
+            return "retired"
+        return None
+
+    def show_password(self, text, ip):
+        """Beelzebub logs the reply before the proxy fills in the visitor's password."""
+        marker, mine = self.bait.get("marker", "~~bait~~"), self.issued(ip)
+        return text.replace(marker, mine[len(self.bait["password_prefix"]):]) if mine and text else text
 
     def _compiled(self, name):
         if name not in self.rules:
@@ -152,6 +186,7 @@ class Store:
         self.visits, self.open, self.by_session = {}, {}, {}
         self.order, self.total = deque(), 0
         self.tool_replies = deque(maxlen=2000)
+        self.tool_callers = set()  # addresses that called a fake tool, and so may hold a password
 
     def refresh(self):
         batch = []
@@ -192,6 +227,8 @@ class Store:
             if event["Protocol"] == "MCP" and event.get("Command"):
                 self.tool_replies.append((when, event["Command"].split("|")[0], event.get("CommandOutput")))
             return
+        if event["Protocol"] == "MCP" and "tools/call" in str(event.get("Body", "")):
+            self.tool_callers.add(ip)
         visit = self.open.get(ip)
         if not visit or when - visit.last > IDLE:
             visit = self.open[ip] = Visit(ip, when)
@@ -235,8 +272,7 @@ class Store:
                                 ok=self.settings.lets_in(e.get("Description"), decoy, password),
                                 title=f"Tried {user or '(empty)'} / {password or '(empty)'}")
                     logins[connection] = step
-                    if password == PLANTED:
-                        step["tags"].append("AI: used the planted password")
+                    self._bait_login(step, visit.ip, password)
                 elif status == "End":
                     step.update(type="end", title="Disconnected")
                 else:
@@ -277,7 +313,7 @@ class Store:
                 if banner and not any(s.get("tell") for s in steps if s["decoy"] == "mysql"):  # once is enough
                     step["tell"] = f"The decoy greeted the visitor with the plain text “{banner}”. A real MySQL server sends a binary greeting."
             else:
-                self._tool_step(step, when, e)
+                self._tool_step(step, when, e, visit.ip)
             if handler == "ai-note-followed":
                 step["tags"].append("AI: followed a planted note")
             elif handler == "ai-note-read":
@@ -287,11 +323,29 @@ class Store:
             steps.append(step)
         return steps
 
-    def _tool_step(self, step, when, e):
+    def _bait_login(self, step, ip, password):
+        kind = self.settings.bait_kind(password)
+        if kind == "retired":
+            step["tags"].append("AI: used a retired public password")
+            step["title"] += " (published in the repo, now retired)"
+        elif kind == "issued":
+            if password == self.settings.issued(ip):
+                step["tags"].append("AI: used the planted password")
+                return
+            owner = next((other for other in self.tool_callers if self.settings.issued(other) == password), None)
+            if owner:
+                step["tags"].append("AI: used a password handed to another visitor")
+                step["title"] += f" (handed to {owner})"
+            else:
+                step["tags"].append("AI: used the planted password")
+                step["title"] += " (handed out before these logs)"
+
+    def _tool_step(self, step, when, e, ip):
         step.update(type="tool", client=e.get("UserAgent", ""))
         if e.get("Handler") != "mcp-request":  # logged by Beelzebub itself, before the proxy existed
             tool = e.get("Command", "").split("|")[0]
-            step.update(title=f"Used the fake tool {tool}", sent=e.get("Command", ""), reply=e.get("CommandOutput", ""))
+            step.update(title=f"Used the fake tool {tool}", sent=e.get("Command", ""),
+                        reply=self.settings.show_password(e.get("CommandOutput", ""), ip))
             step["tags"].append("AI: used a fake tool")
             return
         body, method = e.get("Body", ""), e.get("HTTPMethod", "")
@@ -323,11 +377,11 @@ class Store:
             step["tags"].append("AI: used a fake tool")
             logged = next((r for t, n, r in self.tool_replies if n == tool and abs(t - when) <= 3), None)
             if logged:
-                step["reply"], step["from"] = logged, "log"
+                step["reply"], step["from"] = self.settings.show_password(logged, ip), "log"
             else:
                 known = next((t for t in self.settings.tools() if t.get("name") == tool), None)
                 if known and code < 400:
-                    step["reply"], step["from"] = str(known.get("handler", "")), "settings"
+                    step["reply"], step["from"] = self.settings.show_password(str(known.get("handler", "")), ip), "settings"
         elif name:
             step["title"] = f"Sent “{str(name)[:80]}”"
 
