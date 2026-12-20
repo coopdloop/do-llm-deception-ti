@@ -11,6 +11,8 @@ services:
     volumes:
       - ./src/configurations:/configurations:ro
       - ./state:/state
+    networks: [default, sandbox]
+    depends_on: [sandbox]
     logging:
       driver: json-file
       options: {max-size: "20m", max-file: "5"}
@@ -30,3 +32,22 @@ services:
     logging:
       driver: json-file
       options: {max-size: "10m", max-file: "3"}
+  # Runs visitors' SSH commands in throwaway containers. Only Beelzebub can reach it.
+  sandbox:
+    image: honeypot-sandbox-gateway
+    restart: always
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    pids_limit: 128
+    networks: [sandbox]
+    environment: {MAX_LIVE: "4"}
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+networks:
+  default: {}
+  sandbox: {internal: true}

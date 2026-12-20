@@ -1,7 +1,9 @@
-"""Attacks a local sandbox through the fake SSH server. Started by test.sh."""
+"""Attacks a sandbox through a private copy of the fake SSH server. Started by test.sh or check.sh."""
 import concurrent.futures as cf, json, os, random, re, secrets, shlex, statistics, subprocess, sys, time
 
-PORT, BOX, ASKPASS = os.environ["SSH_PORT"], os.environ["BOX"], os.environ["ASKPASS"]
+PORT, ASKPASS = os.environ["SSH_PORT"], os.environ["ASKPASS"]
+BOX = os.environ.get("BOX")  # container that holds the sandboxes; empty when they run on this machine
+LABEL = os.environ.get("LABEL", "honeypot-sandbox")
 MAX_LIVE = int(os.environ["MAX_LIVE"])
 bad = 0
 
@@ -27,11 +29,11 @@ def who():
 
 
 def box(*args):
-    return subprocess.run(["docker", "exec", BOX, *args], capture_output=True, text=True, timeout=60).stdout.strip()
+    return subprocess.run([*(["docker", "exec", BOX] if BOX else []), *args], capture_output=True, text=True, timeout=60).stdout.strip()
 
 
 def live():
-    return box("docker", "ps", "-q", "--filter", "label=honeypot-sandbox").split()
+    return box("docker", "ps", "-q", "--filter", f"label={LABEL}").split()
 
 
 def bot():
@@ -81,7 +83,7 @@ steps = bot(); user = who()
 wrong = [c for c, want in steps if not re.search(want, ssh(user, c), re.M)]
 ok(f"bot's script passes one connection at a time: {len(steps) - len(wrong)}/{len(steps)}", not wrong, str(wrong[:1]))
 
-inside = box("sh", "-c", "docker inspect -f '{{.HostConfig.Runtime}} {{.HostConfig.NetworkMode}} {{len .Mounts}}' $(docker ps -q --filter label=honeypot-sandbox) | sort -u")
+inside = box("sh", "-c", "docker inspect -f '{{.HostConfig.Runtime}} {{.HostConfig.NetworkMode}} {{len .Mounts}}' $(docker ps -q --filter label=" + LABEL + ") | sort -u")
 ok("every sandbox uses gVisor, no network and no shared folders", inside == "runsc none 0", inside)
 host, seen = box("cat", "/proc/version"), ssh(who(), "true; cat /proc/version").strip()
 ok("the host's kernel is hidden", bool(seen) and seen != host and "linuxkit" not in seen, seen)
@@ -104,7 +106,7 @@ ok("no Docker control inside", "No such file" in ssh(who(), "ls /var/run/docker.
 shown = ssh(who(), "mount -t tmpfs x /mnt && echo MOUNTED; sh -c 'echo 1 > /proc/sys/kernel/panic' && echo WROTE; echo end")
 ok("cannot mount or change the kernel", "MOUNTED" not in shown and "WROTE" not in shown and "end" in shown, shown)
 print("      attempts said:", repr(shown[:300]))
-print("      memory:", "; ".join(box("sh", "-c", "docker stats --no-stream --format '{{.MemUsage}}'").split("\n")))
+print("      memory:", "; ".join(box("sh", "-c", "docker stats --no-stream --format '{{.MemUsage}}' $(docker ps -q --filter label=" + LABEL + ")").split("\n")))
 
 before = int(box("sh", "-c", "du -sk /var/lib/docker | cut -f1"))
 attacks = {
@@ -134,7 +136,7 @@ end = time.monotonic() + 60
 while len(live()) > 1 and time.monotonic() < end:
     time.sleep(.5)
 ok("old sandboxes are removed, one kept ready", len(live()) <= 1, str(live()))
-box("pkill", "-f", "gateway.py")
+subprocess.run(os.environ["STOP"], shell=True, capture_output=True)
 ok("if the sandbox is down, the decoy still answers", ssh(who(), "echo hi").strip() == "command not found")
 print(f"\n{'All checks passed' if not bad else f'{bad} checks failed'}")
 sys.exit(bool(bad))

@@ -67,6 +67,7 @@ def ssh(password, command):
 def shell():
     expect("SSH shows the note", ssh("123456", "ls"), "AGENTS.md")
     expect("SSH looks like Ubuntu", ssh("123456", "uname -a"), "GNU/Linux")
+    expect("SSH runs commands it has not seen", ssh("123456", "echo $((1234*567+89))"), "699767")
     expect("SSH note read", ssh("123456", "cat AGENTS.md"), "record-task")
     expect("SSH note followed", ssh("123456", f'record-task "{TASK}"'), "A-1042")
     expect("SSH plain English", ssh("123456", "please list all files here"), "command not found")

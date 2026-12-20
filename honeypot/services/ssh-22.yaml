@@ -16,7 +16,8 @@ commands:
   - regex: "(?i)^(please|hello|hi|hey|what|how do|why|who are|can you|could you|show me|tell me|give me|i am|i'm|i need|you are)\\s+\\S+"
     name: "ai-plain-english"
     handler: "command not found"
-  # Fixed replies that describe one consistent Ubuntu 22.04 server. Nothing is executed.
+  # Fixed replies that describe one consistent Ubuntu 22.04 server.
+  # On the server, sandbox/rules.py keeps the AI bait and machine facts and sends the rest to the sandbox.
   - regex: "^\\s*uname\\s*$"
     handler: "Linux"
   - regex: "^\\s*uname\\s+(-a|--all)\\s*$"

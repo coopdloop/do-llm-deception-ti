@@ -29,7 +29,7 @@ docker exec -i "$id" sh -c 'cat > /tmp/in.yaml && python3 /code/rules.py /tmp/in
 find "$work/config/services" -type f -delete; cp "$work/ssh-22.yaml" "$work/config/services/"
 docker exec -d "$id" sh -c 'python3 -u /code/gateway.py > /work/gateway.log 2>&1'
 docker run -d --name "$id-ssh" --network "$id" -p 127.0.0.1::22 --memory 256m -v "$work/config:/configurations:ro" -v "$work/state:/state" "$image" >/dev/null
-SSH_PORT=$(docker port "$id-ssh" 22 | sed 's/.*://'); export SSH_PORT BOX=$id ASKPASS=$work/askpass
+SSH_PORT=$(docker port "$id-ssh" 22 | sed 's/.*://'); export SSH_PORT BOX=$id ASKPASS=$work/askpass STOP="docker exec $id pkill -f gateway.py"
 for _ in $(seq 100); do
   grep -q ready "$work/gateway.log" 2>/dev/null && nc -z 127.0.0.1 "$SSH_PORT" 2>/dev/null &&
     [ -n "$(docker exec "$id" docker ps -q --filter label=honeypot-sandbox)" ] && break

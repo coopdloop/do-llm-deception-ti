@@ -14,7 +14,7 @@ IDLE = int(os.environ.get("IDLE", "120"))         # seconds without a command be
 LIFE = int(os.environ.get("LIFE", "900"))         # longest a container may exist
 SECONDS = int(os.environ.get("SECONDS", "5"))     # longest one command may run
 MAX_OUTPUT, MAX_COMMAND, MAX_REQUEST = 16_000, 60_000, 4_000_000
-LABEL = "honeypot-sandbox"
+LABEL = os.environ.get("LABEL", "honeypot-sandbox")
 
 # Remembers the folder, variables and functions between commands
 WRAP = ("c=$1; shift; [ -f /run/.s ] && . /run/.s; "
