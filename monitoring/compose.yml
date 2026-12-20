@@ -37,6 +37,24 @@ services:
       - /opt/honeypot/state:/honeypot:ro
       - /opt/honeypot/mcp-log:/mcp:ro
       - sessions:/out
+  replay:
+    <<: *common
+    image: python:3.14-alpine
+    command: ["python", "-I", "-u", "/code/replay/server.py"]
+    user: "65534:65534"
+    read_only: true
+    cap_drop: [ALL]
+    mem_limit: 384m
+    pids_limit: 64
+    networks: [replay]
+    ports: ["127.0.0.1:3001:3001"]
+    volumes:
+      - ./replay:/code/replay:ro
+      - ./sessions.py:/code/sessions.py:ro
+      - ./decoys:/decoys:ro
+      - ./geoip:/geoip:ro
+      - /opt/honeypot/state:/honeypot:ro
+      - /opt/honeypot/mcp-log:/mcp:ro
   grafana:
     <<: *common
     image: grafana/grafana:13.4.0
@@ -52,4 +70,5 @@ services:
       - ./dashboards:/dashboards:ro
       - grafana:/var/lib/grafana
     depends_on: [loki]
+networks: {replay: {}}
 volumes: {loki: {}, alloy: {}, grafana: {}, sessions: {}}

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs or updates the dashboard on a honeypot droplet. The honeypot is not touched.
+# Installs or updates the dashboard and replay app on a honeypot droplet. The honeypot is not touched.
 # Usage: scripts/deploy-monitoring.sh <droplet-ip> [--reload-history]
 #   --reload-history  rebuild the dashboard's copy of the events from the honeypot's log
 set -euo pipefail
@@ -30,6 +30,8 @@ fetch() { # monthly DB-IP Lite file; falls back to last month's
   [ -f "geoip/$1.mmdb" ] || { echo "Could not download the $1 database"; exit 1; }
 }
 fetch country; fetch asn
+mkdir -p /opt/honeypot/mcp-log
+python3 replies.py /opt/honeypot/src/configurations/services decoys/replies.json
 docker compose config -q
 docker compose pull -q
 if [ -n "$RELOAD" ]; then

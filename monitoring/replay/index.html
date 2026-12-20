@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Visit replay</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<body>
+<aside aria-label="Visits">
+  <header>
+    <h1>Visit replay</h1>
+    <span id="count" aria-live="polite"></span>
+  </header>
+  <div class="filters">
+    <input id="search" type="search" placeholder="Search IP, country, network or goal" aria-label="Search visits">
+    <div id="decoys" class="chips" role="group" aria-label="Decoys"></div>
+    <label><input id="acted" type="checkbox"> Hide password guessing only</label>
+    <label><input id="group" type="checkbox"> Group look-alikes</label>
+    <label class="hide">Hide IP <input id="hide" placeholder="yours" autocomplete="off" spellcheck="false"></label>
+  </div>
+  <ol id="list"></ol>
+  <footer>Locations: <a href="https://db-ip.com" target="_blank" rel="noreferrer noopener">IP Geolocation by DB-IP</a></footer>
+</aside>
+<main id="main" tabindex="-1"><p class="empty">Loading visits…</p></main>
+<script src="/app.js" defer></script>
+</body>
+</html>

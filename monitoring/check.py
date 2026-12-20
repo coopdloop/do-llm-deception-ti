@@ -1,4 +1,4 @@
-"""Run on the server: waits for Grafana, then runs every dashboard query."""
+"""Run on the server: waits for Grafana and the replay app, then runs every dashboard query."""
 import base64, json, pathlib, sys, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -51,6 +51,9 @@ def run(panel):
 wait("Grafana and Loki answer", lambda: query("{job=`beelzebub`}", True))
 wait("dashboard is current", lambda: [p["title"] for p in get("/api/dashboards/uid/honeypot")["dashboard"]["panels"]]
      == [p["title"] for p in WANT["panels"]], 60)
+replay = lambda: json.load(urllib.request.urlopen("http://127.0.0.1:3001/api/visits", timeout=20))
+wait("replay app answers with the decoys' settings", lambda: replay()["settings"], 60)
+print(f"ok    replay app: {len(replay()['visits'])} visits")
 with ThreadPoolExecutor(3) as pool:
     results = list(pool.map(run, [p for p in WANT["panels"] if "targets" in p]))
 print("\n".join(text for _, text in results))

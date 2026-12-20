@@ -36,6 +36,8 @@ healthy() {
 cp new/services/*.yaml $config/services/ && cp new/compose.yml new/mcp-proxy.conf .
 if docker compose up -d --force-recreate && healthy; then
   rm -rf new; echo "Honeypot updated"
+  # The replay app looks up web replies in the decoys' settings
+  [ ! -f /opt/monitoring/replies.py ] || python3 /opt/monitoring/replies.py $config/services /opt/monitoring/decoys/replies.json
 else
   echo "Honeypot did not come back; restoring the previous settings"
   docker compose logs --tail 20

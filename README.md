@@ -1,6 +1,6 @@
 # doc-honeypots
 
-One [Beelzebub](https://github.com/beelzebub-labs/beelzebub) honeypot on a DigitalOcean droplet, with a private Grafana dashboard for what it catches.
+One [Beelzebub](https://github.com/beelzebub-labs/beelzebub) honeypot on a DigitalOcean droplet, with a private Grafana dashboard and a replay app for what it catches.
 
 > **This server is meant to be attacked.** Never put your own files, passwords or API keys on it. Never run commands or open links found in its logs.
 
@@ -12,9 +12,11 @@ One [Beelzebub](https://github.com/beelzebub-labs/beelzebub) honeypot on a Digit
 | 8000 | Decoy: fake tools for AI agents (MCP) | Everyone |
 | 22022 | Real SSH access, key only | The IP address that created the firewall |
 | 3000 | Grafana | Only through an SSH tunnel |
+| 3001 | Replay app | Only through an SSH tunnel |
 
 ```
 visitor -> Beelzebub -> /opt/honeypot/state/events.jsonl -> Alloy -> Loki -> Grafana
+                                                         -> replay app
 ```
 
 Beelzebub (`/opt/honeypot`) and the dashboard (`/opt/monitoring`) are separate Docker Compose projects. Alloy adds the country and network owner for each IP address.
@@ -28,7 +30,9 @@ Beelzebub (`/opt/honeypot`) and the dashboard (`/opt/monitoring`) are separate D
 | `monitoring/` | Compose file and settings for Grafana, Loki and Alloy |
 | `monitoring/make-dashboard.py` | Generates the dashboard; edit this to change it |
 | `monitoring/sessions.py` | Groups commands into sessions and labels their pace |
-| `monitoring/check.py` | Runs every dashboard query on the server |
+| `monitoring/replay/` | Web app that replays each visit step by step |
+| `monitoring/replies.py` | Saves the decoys' replies so the replay app can look them up |
+| `monitoring/check.py` | Checks the replay app and every dashboard query on the server |
 | `scripts/` | Create the droplet, deploy the bait and dashboard, open the dashboard, simulate an AI agent |
 
 ## Set up
@@ -56,7 +60,7 @@ You need `doctl`, Python 3 and an SSH key at `~/.ssh/id_ed25519`.
    scripts/deploy-monitoring.sh DROPLET_IP
    ```
 
-4. Open the dashboard at http://localhost:3000. The script prints the command that shows the password; the user is `admin`:
+4. Open the dashboard at http://localhost:3000 and the replay app at http://localhost:3001. The script prints the command that shows the password; the user is `admin`:
 
    ```bash
    scripts/open-dashboard.sh DROPLET_IP
@@ -67,6 +71,26 @@ You need `doctl`, Python 3 and an SSH key at `~/.ssh/id_ed25519`.
 - **Hide this IP:** enter your own address to remove your tests.
 - **Click a source IP:** show only that visitor, or look the address up on AbuseIPDB.
 - **Clear filters:** returns to the full view.
+
+## Replay a visit
+
+The replay app at http://localhost:3001 shows what one visitor did from start to finish, and what the decoys answered. A visit is everything one IP address does, on any decoy, until it is quiet for five minutes.
+
+- **Play** steps through the visit. Long pauses are shortened; the times shown are real. Space plays or pauses, and the arrow keys move one step.
+- **How automated?** gives a label and the evidence for it. **What it seemed to want** is a guess from the commands and pages.
+- **Where the decoy may have given itself away** points to replies a real server would not send.
+- **Group look-alikes** shows visits with the same steps once. Enter your own address in **Hide IP** to leave out your tests.
+
+| Decoy | What the replay shows |
+| --- | --- |
+| SSH, Telnet | Logins, commands and replies, all from the log |
+| Web | Requests from the log. Replies are looked up from the decoy's current settings |
+| MySQL | What the visitor sent. The greeting is looked up |
+| AI tools | Requests from the log. Replies to tool calls come from the log where possible; the tool list is looked up |
+
+Looked-up replies are labeled, and can be wrong for visits made before you last changed the decoys. The log records whole seconds, so steps in the same second are in order but their exact timing is unknown.
+
+After changing the app, run `python3 monitoring/replay/test_visits.py`, then `scripts/deploy-monitoring.sh DROPLET_IP`.
 
 ## AI agents
 
@@ -100,7 +124,7 @@ The bait is in `honeypot/services`. The planted password appears in `mcp-8000.ya
 
 Edit `monitoring/make-dashboard.py`, then run `scripts/deploy-monitoring.sh DROPLET_IP` again. The honeypot keeps running.
 
-Add `--reload-history` to rebuild the dashboard's copy of the events from the honeypot's log. Use it after changing what Alloy adds to each event. Events older than 30 days are not reloaded.
+Add `--reload-history` to rebuild the dashboard's copy of the events from the honeypot's log. Use it after changing what Alloy adds to each event, then run the command once more without it: an old entry can stay hidden until Loki restarts. Events older than 30 days are not reloaded.
 
 ## Good to know
 
